@@ -1,0 +1,188 @@
+// data/viewmodel/ExpenseViewModel.kt
+package com.example.sharemate.data.viewmodel
+
+import ExpenseRepository
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.viewModelScope
+import com.example.sharemate.data.entity.ExpenseEntity
+import com.example.sharemate.data.entity.MemberEntity
+import com.example.sharemate.data.entity.SpaceEntity
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+
+class ExpenseViewModel(
+    private val repository: ExpenseRepository
+) : ViewModel() {
+    // ============= SPACES =============
+    val allSpaces: Flow<List<SpaceEntity>> = repository.getAllSpaces()
+
+    private val _currentSpaceId = MutableStateFlow<Long?>(null)
+    val currentSpaceId: StateFlow<Long?> = _currentSpaceId.asStateFlow()
+
+    private val _currentSpaceName = MutableStateFlow<String?>(null)
+    val currentSpaceName: StateFlow<String?> = _currentSpaceName.asStateFlow()
+
+    // ✅ ADD: Currency fields
+    private val _currentCurrencyCode = MutableStateFlow<String>("INR")
+    val currentCurrencyCode: StateFlow<String> = _currentCurrencyCode.asStateFlow()
+
+    private val _currentCurrencySymbol = MutableStateFlow<String>("₹")
+    val currentCurrencySymbol: StateFlow<String> = _currentCurrencySymbol.asStateFlow()
+
+    fun setCurrentSpace(spaceId: Long) {
+        _currentSpaceId.value = spaceId
+        viewModelScope.launch {
+            val space = repository.getSpaceById(spaceId)
+            if (space != null) {
+                _currentSpaceName.value = space.name
+                _currentCurrencyCode.value = space.currencyCode
+                _currentCurrencySymbol.value = space.currencySymbol
+            }
+        }
+    }
+
+    fun getCurrentSpaceName(): String? {
+        return _currentSpaceName.value
+    }
+
+
+    fun getCurrentCurrencyCode(): String {
+        return _currentCurrencyCode.value
+    }
+
+    fun getCurrentCurrencySymbol(): String {
+        return _currentCurrencySymbol.value
+    }
+
+
+
+    // ✅ UPDATED: addSpace with currency support
+    suspend fun addSpace(
+        name: String,
+        numberOfPeople: Int,
+        currencyCode: String,
+        currencySymbol: String
+    ): Long {
+        val space = SpaceEntity(
+            name = name,
+            numberOfPeople = numberOfPeople,
+            currencyCode = currencyCode,
+            currencySymbol = currencySymbol
+        )
+        val id = repository.insertSpace(space)
+        setCurrentSpace(id)
+        return id
+    }
+
+    suspend fun editSpace(spaceId: Long, name: String, numberOfPeople: Int) {
+        // Get existing space to preserve currency
+        val existingSpace = repository.getSpaceById(spaceId)
+        if (existingSpace != null) {
+            val updatedSpace = existingSpace.copy(
+                name = name,
+                numberOfPeople = numberOfPeople
+            )
+            repository.updateSpace(updatedSpace.id, updatedSpace.name, updatedSpace.numberOfPeople)
+        }
+    }
+
+    fun deleteSpace(space: SpaceEntity) = viewModelScope.launch {
+        repository.deleteSpace(space)
+    }
+
+    suspend fun getSpaceById(spaceId: Long): SpaceEntity? {
+        return repository.getSpaceById(spaceId)
+    }
+
+    suspend fun getSpaceNameById(spaceId: Long): String? {
+        return repository.getSpaceNameById(spaceId)
+    }
+
+
+    // ============= MEMBERS =============
+    fun getMembersForSpace(spaceId: Long): Flow<List<MemberEntity>> =
+        repository.getMembersBySpace(spaceId)
+
+    val allMembers: Flow<List<MemberEntity>> = repository.getAllMembers()
+    val allExpenses: Flow<List<ExpenseEntity>> = repository.getAllExpenses()
+
+    fun addMember(name: String, spaceId: Long) = viewModelScope.launch {
+        repository.insertMember(MemberEntity(name = name, spaceId = spaceId))
+    }
+
+    fun addMultipleMembers(memberNames: List<String>, spaceId: Long) = viewModelScope.launch {
+        val members = memberNames.map { name -> MemberEntity(name = name, spaceId = spaceId) }
+        repository.insertMembers(members)
+    }
+
+    fun editMember(memberId: Long, newName: String) = viewModelScope.launch {
+        repository.updateMemberName(memberId, newName)
+    }
+
+    fun deleteMember(member: MemberEntity) = viewModelScope.launch {
+        repository.deleteMember(member)
+    }
+
+    suspend fun getMemberCountInSpace(spaceId: Long): Int {
+        return repository.getMemberCountInSpace(spaceId)
+    }
+
+    // ============= EXPENSES =============
+    fun addExpense(
+        description: String,
+        amount: Double,
+        paidById: Long,
+        paidForId: Long
+    ) = viewModelScope.launch {
+        repository.insertExpense(
+            ExpenseEntity(
+                description = description,
+                amount = amount,
+                paidById = paidById,
+                paidForId = paidForId
+            )
+        )
+    }
+
+    fun deleteExpense(expense: ExpenseEntity) = viewModelScope.launch {
+        repository.deleteExpense(expense)
+    }
+
+    fun updateExpense(
+        expenseId: Long,
+        description: String,
+        amount: Double,
+        paidById: Long,
+        paidForId: Long
+    ) = viewModelScope.launch {
+        repository.updateExpense(
+            ExpenseEntity(
+                id = expenseId,
+                description = description,
+                amount = amount,
+                paidById = paidById,
+                paidForId = paidForId,
+                createdAt = System.currentTimeMillis()
+            )
+        )
+    }
+
+    fun getExpensesForMember(memberId: Long): Flow<List<ExpenseEntity>> =
+        repository.getExpensesPaidByMember(memberId)
+}
+
+class ExpenseViewModelFactory(
+    private val repository: ExpenseRepository
+) : ViewModelProvider.Factory {
+    override fun <T : ViewModel> create(modelClass: Class<T>): T {
+        if (modelClass.isAssignableFrom(ExpenseViewModel::class.java)) {
+            @Suppress("UNCHECKED_CAST")
+            return ExpenseViewModel(repository) as T
+        }
+        throw IllegalArgumentException("Unknown ViewModel class")
+    }
+}
