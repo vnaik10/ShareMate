@@ -4,6 +4,7 @@ import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
@@ -54,13 +55,17 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.sharemate.R
 import com.example.sharemate.data.entity.SpaceEntity
 import com.example.sharemate.data.viewmodel.ExpenseViewModel
 
@@ -308,11 +313,16 @@ fun EmptySpaceState(modifier: Modifier = Modifier) {
                 .background(MaterialTheme.colorScheme.primaryContainer),
             contentAlignment = Alignment.Center
         ) {
-            Icon(
-                Icons.Default.Workspaces,
-                contentDescription = null,
-                modifier = Modifier.size(60.8.dp),
-                tint = MaterialTheme.colorScheme.onPrimaryContainer
+            Image(
+                painter = painterResource(id = R.drawable.logo),
+                contentDescription = "App Logo",
+                modifier = Modifier
+                    .size(130.dp)  // Increased from 44.dp to 60.dp for zoom effect
+                    .clip(CircleShape) .graphicsLayer {
+                        scaleX = 1.3f  // Zoom in by 50%
+                        scaleY = 1.3f  // Zoom in by 50%
+                    },
+                contentScale = ContentScale.Crop  // Changed from Fit to Crop
             )
         }
 

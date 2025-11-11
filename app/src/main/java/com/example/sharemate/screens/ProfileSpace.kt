@@ -11,6 +11,7 @@ import android.os.Environment
 import android.provider.MediaStore
 import android.text.format.DateUtils.formatDateTime
 import android.widget.Toast
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -25,8 +26,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -190,24 +194,15 @@ fun SpaceDetailsScreen(
                     ) {
                         // Space Icon
                         Box(
-                            modifier = Modifier
-                                .size(80.dp)
-                                .clip(CircleShape)
-                                .background(
-                                    brush = Brush.radialGradient(
-                                        colors = listOf(
-                                            MaterialTheme.colorScheme.primary,
-                                            MaterialTheme.colorScheme.primary.copy(alpha = 0.7f)
-                                        )
-                                    )
-                                ),
                             contentAlignment = Alignment.Center
                         ) {
-                            Icon(
-                                Icons.Default.Workspaces,
-                                contentDescription = null,
-                                modifier = Modifier.size(40.dp),
-                                tint = MaterialTheme.colorScheme.onPrimary
+                            Image(
+                                painter = painterResource(id = R.drawable.star_medal),
+                                contentDescription = "App Logo",
+                                modifier = Modifier
+                                    .size(80.dp)  // Increased from 44.dp to 60.dp for zoom effect
+                                    ,
+                                contentScale = ContentScale.Crop  // Changed from Fit to Crop
                             )
                         }
 
@@ -303,11 +298,6 @@ fun SpaceDetailsScreen(
                             icon = Icons.Default.Person
                         )
 
-                        FinancialRow(
-                            label = "Expected per Person",
-                            value = "${space?.currencySymbol}${String.format("%.2f", totalExpenses / (space?.numberOfPeople ?: 1))}",
-                            icon = Icons.Default.Calculate
-                        )
                     }
                 }
 
@@ -338,12 +328,6 @@ fun SpaceDetailsScreen(
                             label = "Space Name",
                             value = space?.name ?: "",
                             icon = Icons.Default.Label
-                        )
-
-                        InfoRow(
-                            label = "Expected Members",
-                            value = "${space?.numberOfPeople ?: 0}",
-                            icon = Icons.Default.Groups
                         )
 
                         InfoRow(
@@ -754,6 +738,7 @@ suspend fun exportSpaceToPdf(
         // Expenses paid by this member
         val paidByMember = expenses.filter { it.paidById == member.id }
         if (paidByMember.isNotEmpty()) {
+            yPosition += 10
             canvas.drawText("Payments Made (${paidByMember.size}):", 50f, yPosition, paint)
             yPosition += 20
 
@@ -1130,6 +1115,7 @@ suspend fun exportSpaceToPdf(
         yPosition,
         smallPaint
     )
+    
 
     // Final footer
     canvas.drawText(
@@ -1138,6 +1124,7 @@ suspend fun exportSpaceToPdf(
         pageHeight - 30f,
         smallPaint
     )
+
     canvas.drawText(
         "Generated on ${formatDateTime(System.currentTimeMillis())}",
         40f,
@@ -1199,7 +1186,7 @@ fun StatCard(
                 contentDescription = null,
                 tint = color,
                 modifier = Modifier.size(32.dp)
-            )
+            )   
             Text(
                 value,
                 fontSize = 24.sp,
