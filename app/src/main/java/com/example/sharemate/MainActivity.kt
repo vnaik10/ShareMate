@@ -27,7 +27,8 @@ class MainActivity : ComponentActivity() {
         val repository = ExpenseRepository(
             spaceDao = database.spaceDao(),
             memberDao = database.memberDao(),
-            expenseDao = database.expenseDao()
+            expenseDao = database.expenseDao(),
+            paymentTransactionDao = database.paymentTransactionDao()
         )
         val viewModelFactory = ExpenseViewModelFactory(repository)
         setContent {

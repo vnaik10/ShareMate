@@ -60,7 +60,6 @@ fun HomeScreen(
 
 
     val allExpenses by viewModel.allExpenses.collectAsStateWithLifecycle(initialValue = emptyList())
-
     var showAddMemberDialog by remember { mutableStateOf(false) }
     var showDeleteDialog by remember { mutableStateOf<MemberEntity?>(null) }
     var showEditDialog by remember { mutableStateOf<MemberEntity?>(null) }

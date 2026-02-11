@@ -14,12 +14,6 @@ data class Balance(
     val amount: Double
 )
 
-data class Settlement(
-    val from: String,
-    val to: String,
-    val amount: Double
-)
-
 data class PairwiseBreakdown(
     val person1: String,
     val person2: String,

@@ -2,7 +2,9 @@ import com.example.sharemate.data.dao.ExpenseDao
 import com.example.sharemate.data.dao.MemberDao
 import com.example.sharemate.data.dao.SpaceDao
 import com.example.sharemate.data.entity.ExpenseEntity
+import com.example.sharemate.data.dao.PaymentTransactionDao
 import com.example.sharemate.data.entity.MemberEntity
+import com.example.sharemate.data.entity.PaymentTransactionEntity
 import com.example.sharemate.data.entity.SpaceEntity
 import kotlinx.coroutines.flow.Flow
 
@@ -10,7 +12,8 @@ import kotlinx.coroutines.flow.Flow
 class ExpenseRepository(
     private val spaceDao: SpaceDao,
     private val memberDao: MemberDao,
-    private val expenseDao: ExpenseDao
+    private val expenseDao: ExpenseDao,
+    private val paymentTransactionDao: PaymentTransactionDao
 ) {
     // Spaces
     fun getAllSpaces(): Flow<List<SpaceEntity>> = spaceDao.getAllSpaces()
@@ -38,4 +41,22 @@ class ExpenseRepository(
     suspend fun updateExpense(expense: ExpenseEntity) = expenseDao.updateExpense(expense)
     suspend fun updateExpenseDetails(expenseId: Long, description: String, amount: Double) =
         expenseDao.updateExpenseDetails(expenseId, description, amount)
+
+    // ADD: Payment Transaction Methods
+    fun getPaymentsForSpace(spaceId: Long): Flow<List<PaymentTransactionEntity>> =
+        paymentTransactionDao.getPaymentsForSpace(spaceId)
+
+    fun getPaymentsForMember(memberId: Long): Flow<List<PaymentTransactionEntity>> =
+        paymentTransactionDao.getPaymentsForMember(memberId)
+
+    suspend fun insertPayment(payment: PaymentTransactionEntity): Long =
+        paymentTransactionDao.insertPayment(payment)
+
+    suspend fun deletePayment(payment: PaymentTransactionEntity) =
+        paymentTransactionDao.deletePayment(payment)
+
+    suspend fun deletePaymentById(paymentId: Long) =
+        paymentTransactionDao.deletePaymentById(paymentId)
+
+
 }
