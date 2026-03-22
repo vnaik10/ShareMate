@@ -1276,7 +1276,7 @@ fun InfoRow(
 }
 
 fun formatDate(timestamp: Long): String {
-    val date = java.util.Date(timestamp)
-    val format = java.text.SimpleDateFormat("MMM dd, yyyy", java.util.Locale.getDefault())
+    val date = Date(timestamp)
+    val format = SimpleDateFormat("MMM dd, yyyy", Locale.getDefault())
     return format.format(date)
 }

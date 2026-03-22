@@ -2,21 +2,25 @@ package com.example.sharemate.screens
 import androidx.compose.foundation.Image
 import androidx.compose.ui.res.painterResource
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ExpandMore
-import androidx.compose.material.icons.filled.Done
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.*
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
@@ -93,10 +97,7 @@ fun SettlementScreen(
         calculatePairwiseBreakdown(memberNames, expenseList)
     }
 
-    // NEW: Track paid settlements
-    val paidSettlements = remember {
-        mutableStateOf(setOf<String>())
-    }
+
 
     Scaffold(
         topBar = {
@@ -113,9 +114,13 @@ fun SettlementScreen(
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.primaryContainer,
-                    titleContentColor = MaterialTheme.colorScheme.onPrimaryContainer
-                )
+                    containerColor = MaterialTheme.colorScheme.surface,
+                    titleContentColor = MaterialTheme.colorScheme.onSurface,
+                    actionIconContentColor = MaterialTheme.colorScheme.onSurface,
+                    navigationIconContentColor = MaterialTheme.colorScheme.onSurface,
+                    scrolledContainerColor = MaterialTheme.colorScheme.surface
+                ),
+
             )
         }
     ) { paddingValues ->
@@ -160,17 +165,9 @@ fun SettlementScreen(
                 }
 
                 // Individual Balances
+                // Individual Balances
                 item {
-                    Text(
-                        text = "Individual Balances",
-                        fontSize = 17.sp,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier.padding(top = 6.dp)
-                    )
-                }
-
-                items(balances) { balance ->
-                    BalanceCard(balance = balance)
+                    IndividualBalancesSection(balances = balances)
                 }
 
                 // Pair-wise Breakdown
@@ -213,19 +210,20 @@ fun SettlementScreen(
 
                 if (settlements.isNotEmpty()) {
                     items(settlements) { settlement ->
-                        val settlementKey = "${settlement.from}-${settlement.to}-${settlement.amount}"
-                        val isPaid = paidSettlements.value.contains(settlementKey)
-
                         SettlementCardVisual(
                             settlement = settlement,
-                            isPaid = isPaid,
                             onMarkAsPaid = {
-                                paidSettlements.value = paidSettlements.value.toMutableSet().apply {
-                                    if (contains(settlementKey)) {
-                                        remove(settlementKey)
-                                    } else {
-                                        add(settlementKey)
-                                    }
+                                // Find member IDs
+                                val fromMember = members.find { it.name == settlement.from }
+                                val toMember = members.find { it.name == settlement.to }
+
+                                if (fromMember != null && toMember != null) {
+                                    viewModel.addExpense(
+                                        description = "Settlement",
+                                        amount = settlement.amount,
+                                        paidById = fromMember.id,
+                                        paidForId = toMember.id
+                                    )
                                 }
                             }
                         )
@@ -253,119 +251,141 @@ fun SummaryCard(
     Card(
         modifier = Modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.primaryContainer
+            containerColor = MaterialTheme.colorScheme.surface
         ),
-        elevation = CardDefaults.cardElevation(defaultElevation = 4.dp)
+        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f))
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(19.dp),
+                .padding(24.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+            verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             Text(
-                text = "Total Expenses",
-                fontSize = 14.sp,
-                color = MaterialTheme.colorScheme.onPrimaryContainer
+                text = "TOTAL EXPENSES",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                letterSpacing = 1.5.sp
             )
+            
             Text(
                 text = "${currentSpace?.currencySymbol}${formatAmount(totalExpenses)}",
-                fontSize = 30.sp,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onPrimaryContainer
+                fontSize = 36.sp,
+                fontWeight = FontWeight.ExtraBold,
+                color = Color.White
             )
-            HorizontalDivider(
-                modifier = Modifier.padding(vertical = 7.dp),
-                color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.3f)
-            )
-            Text(
-                text = if (numberOfTransactions == 0) "All settled!"
-                else "$numberOfTransactions settlement${if (numberOfTransactions != 1) "s" else ""} needed",
-                fontSize = 14.sp,
-                color = MaterialTheme.colorScheme.onPrimaryContainer
-            )
+            
+            Spacer(modifier = Modifier.height(8.dp))
+            
+            Surface(
+                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.1f),
+                shape = RoundedCornerShape(16.dp)
+            ) {
+                Text(
+                    text = if (numberOfTransactions == 0) "All settled!"
+                    else "$numberOfTransactions settlement${if (numberOfTransactions != 1) "s" else ""} needed",
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = Color.White
+                )
+            }
         }
     }
 }
 
 @Composable
 fun BalanceCard(balance: Balance) {
+    val epsilon = 0.005
+    val isPositive = balance.amount > epsilon
+    val isNegative = balance.amount < -epsilon
+    val isSettled = !isPositive && !isNegative
+
+    val statusColor = when {
+        isPositive -> Color(0xFF4CAF50) // Green
+        isNegative -> Color(0xFFF44336) // Red
+        else -> MaterialTheme.colorScheme.onSurfaceVariant
+    }
+
     Card(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(vertical = 6.dp, horizontal = 0.dp),
-        shape = RoundedCornerShape(16.dp),
-        elevation = CardDefaults.cardElevation(defaultElevation = 3.dp),
+            .padding(vertical = 4.dp),
+        shape = RoundedCornerShape(12.dp),
         colors = CardDefaults.cardColors(
-            containerColor = when {
-                balance.amount > 0 -> Color(0xFF1B5E20).copy(alpha = 0.15f)   // Light green tint
-                balance.amount < 0 -> Color(0xFFB71C1C).copy(alpha = 0.15f)   // Light red tint
-                else -> MaterialTheme.colorScheme.surfaceVariant
-            }
-        )
+            containerColor = MaterialTheme.colorScheme.surface
+        ),
+        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 20.dp, vertical = 16.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
+                .padding(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
         ) {
+            // Left: Avatar and Name
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(14.dp)
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 Box(
                     modifier = Modifier
-                        .size(42.dp)
+                        .size(40.dp)
                         .clip(CircleShape)
-                        .background(
-                            when {
-                                balance.amount > 0 -> Color(0xFF43A047) // Green
-                                balance.amount < 0 -> Color(0xFFD32F2F) // Red
-                                else -> MaterialTheme.colorScheme.outlineVariant
-                            }
-                        ),
+                        .background(MaterialTheme.colorScheme.primaryContainer),
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
                         text = balance.name.first().toString().uppercase(),
                         fontSize = 18.sp,
                         fontWeight = FontWeight.Bold,
-                        color = Color.White
+                        color = MaterialTheme.colorScheme.onPrimaryContainer
                     )
                 }
+                
                 Text(
                     text = balance.name,
-                    fontSize = 15.sp,
+                    fontSize = 16.sp,
                     fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onSurface  // Now works correctly
+                    color = MaterialTheme.colorScheme.onSurface
                 )
             }
 
-            Column(
-                horizontalAlignment = Alignment.End
-            ) {
-                Text(
-                    text = when {
-                        balance.amount > 0 -> "Gets back"
-                        balance.amount < 0 -> "Owes"
-                        else -> "Settled"
-                    },
-                    fontSize = 12.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant  // Better contrast
-                )
-                Text(
-                    text = "${currentSpace?.currencySymbol}${formatAmount(abs(balance.amount))}",
-                    fontSize = 17.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = when {
-                        balance.amount > 0 -> Color(0xFF2E7D32)
-                        balance.amount < 0 -> Color(0xFFC62828)
-                        else -> MaterialTheme.colorScheme.onSurface
-                    }
-                )
+            // Right: Amount and Status
+            if (isSettled) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        Icons.Default.CheckCircle,
+                        contentDescription = "Settled",
+                        tint = statusColor,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text(
+                        text = "Settled",
+                        fontSize = 14.sp,
+                        color = statusColor,
+                        fontWeight = FontWeight.Medium
+                    )
+                }
+            } else {
+                Column(horizontalAlignment = Alignment.End) {
+                    Text(
+                        text = "${currentSpace?.currencySymbol}${formatAmount(abs(balance.amount))}",
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = statusColor
+                    )
+                    Text(
+                        text = if (isPositive) "gets back" else "owes",
+                        fontSize = 12.sp,
+                        color = statusColor.copy(alpha = 0.8f),
+                        fontWeight = FontWeight.Medium
+                    )
+                }
             }
         }
     }
@@ -376,15 +396,13 @@ fun BalanceCard(balance: Balance) {
 @Composable
 fun SettlementCardVisual(
     settlement: Settlement,
-    isPaid: Boolean = false,
-    onMarkAsPaid: () -> Unit = {}
-) {
+    onMarkAsPaid: () -> Unit = {},
+    ) {
     Card(
         modifier = Modifier
-            .fillMaxWidth()
-            .alpha(if (isPaid) 0.8f else 1f),
+            .fillMaxWidth(),
         colors = CardDefaults.cardColors(
-            containerColor = if (isPaid) Color(0xFFE8F5E9) else MaterialTheme.colorScheme.surface
+            containerColor = MaterialTheme.colorScheme.surface
         ),
         elevation = CardDefaults.cardElevation(defaultElevation = 3.dp)
     ) {
@@ -409,7 +427,7 @@ fun SettlementCardVisual(
                         modifier = Modifier
                             .size(52.dp)
                             .clip(CircleShape)
-                            .background(Color(0xFFF44336)),
+                            .background(Color(0xFFD32F2F)), // Red
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
@@ -428,7 +446,8 @@ fun SettlementCardVisual(
                         fontWeight = FontWeight.Bold,
                         textAlign = TextAlign.Center,
                         maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        overflow = TextOverflow.Ellipsis,
+                        color = MaterialTheme.colorScheme.onSurface
                     )
 
                     Text(
@@ -484,7 +503,7 @@ fun SettlementCardVisual(
                         modifier = Modifier
                             .size(52.dp)
                             .clip(CircleShape)
-                            .background(Color(0xFF4CAF50)),
+                            .background(Color(0xFF388E3C)), // Green
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
@@ -503,7 +522,8 @@ fun SettlementCardVisual(
                         fontWeight = FontWeight.Bold,
                         textAlign = TextAlign.Center,
                         maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        overflow = TextOverflow.Ellipsis,
+                        color = MaterialTheme.colorScheme.onSurface
                     )
 
                     Text(
@@ -515,60 +535,30 @@ fun SettlementCardVisual(
             }
 
             // Mark as Paid Button
-            if (!isPaid) {
-                Spacer(modifier = Modifier.height(14.dp))
-                Button(
-                    onClick = onMarkAsPaid,
+            Spacer(modifier = Modifier.height(14.dp))
+            Button(
+                onClick = onMarkAsPaid,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(40.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary
+                ),
+                shape = RoundedCornerShape(8.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Default.CheckCircle,
+                    contentDescription = null,
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .height(40.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = MaterialTheme.colorScheme.primary
-                    ),
-                    shape = RoundedCornerShape(8.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.CheckCircle,
-                        contentDescription = null,
-                        modifier = Modifier
-                            .size(18.dp)
-                            .padding(end = 6.dp)
-                    )
-                    Text(
-                        text = "Mark as Paid",
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                }
-            } else {
-                // Show paid status
-                Spacer(modifier = Modifier.height(14.dp))
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(40.dp)
-                        .background(
-                            color = Color(0xFFE8F5E9),
-                            shape = RoundedCornerShape(8.dp)
-                        ),
-                    horizontalArrangement = Arrangement.Center,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Done,
-                        contentDescription = null,
-                        tint = Color(0xFF4CAF50),
-                        modifier = Modifier
-                            .size(18.dp)
-                            .padding(end = 6.dp)
-                    )
-                    Text(
-                        text = "Paid",
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = Color(0xFF2E7D32)
-                    )
-                }
+                        .size(18.dp)
+                        .padding(end = 6.dp)
+                )
+                Text(
+                    text = "Mark as Paid",
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
             }
         }
     }
@@ -585,7 +575,7 @@ fun PairwiseBreakdownCard(breakdown: PairwiseBreakdown) {
         Card(
             modifier = Modifier.fillMaxWidth(),
             colors = CardDefaults.cardColors(
-                containerColor = Color(0xFFE8F5E9)
+                containerColor = Color(0xFF1B5E20).copy(alpha = 0.3f) // Dark Green
             ),
             elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
         ) {
@@ -599,14 +589,14 @@ fun PairwiseBreakdownCard(breakdown: PairwiseBreakdown) {
                 Icon(
                     imageVector = Icons.Default.CheckCircle,
                     contentDescription = null,
-                    tint = Color(0xFF4CAF50),
+                    tint = Color(0xFF81C784), // Light Green
                     modifier = Modifier.size(22.dp)
                 )
                 Text(
                     text = "${breakdown.person1} ↔ ${breakdown.person2} - Settled",
                     fontSize = 14.sp,
                     fontWeight = FontWeight.SemiBold,
-                    color = Color(0xFF2E7D32)
+                    color = Color(0xFF81C784) // Light Green
                 )
             }
         }
@@ -663,14 +653,15 @@ fun PairwiseBreakdownCard(breakdown: PairwiseBreakdown) {
                     ) {
                         Icon(
                             imageVector = Icons.Default.ExpandMore,
-                            contentDescription = if (expanded) "Collapse" else "Expand"
+                            contentDescription = if (expanded) "Collapse" else "Expand",
+                            tint = MaterialTheme.colorScheme.onSurface
                         )
                     }
                 }
 
                 // Expanded details
                 if (expanded) {
-                    HorizontalDivider(modifier = Modifier.padding(vertical = 10.dp))
+                    HorizontalDivider(modifier = Modifier.padding(vertical = 10.dp), color = MaterialTheme.colorScheme.outlineVariant)
 
                     if (breakdown.person1PaidForPerson2.isNotEmpty()) {
                         Text(
@@ -749,7 +740,7 @@ fun PairwiseBreakdownCard(breakdown: PairwiseBreakdown) {
                     }
 
                     // Final calculation
-                    HorizontalDivider(modifier = Modifier.padding(vertical = 7.dp))
+                    HorizontalDivider(modifier = Modifier.padding(vertical = 7.dp), color = MaterialTheme.colorScheme.outlineVariant)
                     Text(
                         text = "Final Settlement",
                         fontSize = 12.sp,
@@ -790,7 +781,7 @@ fun AllSettledCard() {
     Card(
         modifier = Modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(
-            containerColor = Color(0xFFE8F5E9)
+            containerColor = Color(0xFF1B5E20).copy(alpha = 0.3f) // Dark Green
         )
     ) {
         Row(
@@ -803,7 +794,7 @@ fun AllSettledCard() {
             Icon(
                 imageVector = Icons.Default.CheckCircle,
                 contentDescription = null,
-                tint = Color(0xFF4CAF50),
+                tint = Color(0xFF81C784), // Light Green
                 modifier = Modifier.size(30.dp)
             )
             Spacer(modifier = Modifier.width(11.dp))
@@ -811,7 +802,7 @@ fun AllSettledCard() {
                 text = "All Settled Up!",
                 fontSize = 19.sp,
                 fontWeight = FontWeight.Bold,
-                color = Color(0xFF2E7D32)
+                color = Color(0xFF81C784) // Light Green
             )
         }
     }
@@ -912,4 +903,91 @@ fun calculatePairwiseBreakdown(members: List<String>, expenses: List<Expense>): 
     }
 
     return breakdowns
+}
+
+@Composable
+fun IndividualBalancesSection(balances: List<Balance>) {
+    var searchQuery by remember { mutableStateOf("") }
+    var isSearchVisible by remember { mutableStateOf(false) }
+
+    val filteredBalances = remember(balances, searchQuery) {
+        if (searchQuery.isBlank()) balances
+        else balances.filter { it.name.contains(searchQuery, ignoreCase = true) }
+    }
+
+    Column(modifier = Modifier.fillMaxWidth()) {
+        // Header + Search
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(vertical = 8.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = "Individual Balances",
+                fontSize = 17.sp,
+                fontWeight = FontWeight.Bold
+            )
+            IconButton(onClick = {
+                isSearchVisible = !isSearchVisible
+                if (!isSearchVisible) searchQuery = ""
+            }) {
+                Icon(
+                    imageVector = if (isSearchVisible) Icons.Default.Close else Icons.Default.Search,
+                    contentDescription = "Search",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+
+        // Search Bar
+        AnimatedVisibility(visible = isSearchVisible) {
+            OutlinedTextField(
+                value = searchQuery,
+                onValueChange = { searchQuery = it },
+                placeholder = { Text("Search member...") },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 12.dp),
+                singleLine = true,
+                shape = RoundedCornerShape(12.dp),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedContainerColor = MaterialTheme.colorScheme.surface,
+                    unfocusedContainerColor = MaterialTheme.colorScheme.surface,
+                    focusedBorderColor = MaterialTheme.colorScheme.primary,
+                    unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant
+                ),
+                leadingIcon = {
+                    Icon(Icons.Default.Search, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            )
+        }
+
+        // Scrollable Box
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(16.dp),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)),
+            elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
+            border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f))
+        ) {
+             if (filteredBalances.isEmpty()) {
+                Box(modifier = Modifier.padding(30.dp).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                    Text("No members found", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+             } else {
+                // Fixed height for roughly 3 items (approx 80dp each)
+                LazyColumn(
+                    modifier = Modifier.heightIn(max = 260.dp),
+                    contentPadding = PaddingValues(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    items(filteredBalances) { balance ->
+                        BalanceCard(balance)
+                    }
+                }
+             }
+        }
+    }
 }
