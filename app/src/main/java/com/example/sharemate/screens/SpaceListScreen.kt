@@ -44,7 +44,20 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.ExposedDropdownMenuBox
+import androidx.compose.material3.ExposedDropdownMenuDefaults
+import androidx.compose.material3.TextField
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.ui.platform.LocalContext
+import android.widget.Toast
+
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -68,6 +81,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.sharemate.R
 import com.example.sharemate.data.entity.SpaceEntity
 import com.example.sharemate.data.viewmodel.ExpenseViewModel
+import com.example.sharemate.data.model.SpaceDto
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
@@ -75,10 +89,40 @@ fun SpaceListScreen(
     viewModel: ExpenseViewModel,
     onSpaceClick: (Long, String) -> Unit,
     onCreateSpace: () -> Unit,
+    importUri: android.net.Uri? = null,
     parentPadding: PaddingValues = PaddingValues(0.dp)
 ) {
     val spaces by viewModel.allSpaces.collectAsStateWithLifecycle(initialValue = emptyList())
     var showDeleteDialog by remember { mutableStateOf<SpaceEntity?>(null) }
+    var showExportDialog by remember { mutableStateOf(false) }
+    var importSpaceDto by remember { mutableStateOf<SpaceDto?>(null) }
+    val context = LocalContext.current
+
+    val filePickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        uri?.let {
+            viewModel.inspectSpace(context, it) { dto ->
+                if (dto != null) {
+                    importSpaceDto = dto
+                } else {
+                    Toast.makeText(context, "Invalid file", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+    }
+
+    LaunchedEffect(importUri) {
+        importUri?.let {
+            viewModel.inspectSpace(context, it) { dto ->
+                if (dto != null) {
+                    importSpaceDto = dto
+                } else {
+                    Toast.makeText(context, "Invalid file", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+    }
 
     Scaffold(
         topBar = {
@@ -94,15 +138,42 @@ fun SpaceListScreen(
                             Text(
                                 "${spaces.size} space${if (spaces.size != 1) "s" else ""}",
                                 fontSize = 11.sp,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.7f)
+                                color = MaterialTheme.colorScheme.onPrimaryContainer
                             )
                         }
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.primaryContainer,
-                    titleContentColor = MaterialTheme.colorScheme.onPrimaryContainer
-                )
+                    containerColor = MaterialTheme.colorScheme.surface,
+                    titleContentColor = MaterialTheme.colorScheme.onSurface,
+                    actionIconContentColor = MaterialTheme.colorScheme.onSurface,
+                    navigationIconContentColor = MaterialTheme.colorScheme.onSurface
+                ),
+                actions = {
+                    var showMenu by remember { mutableStateOf(false) }
+                    IconButton(onClick = { showMenu = true }) {
+                        Icon(Icons.Default.MoreVert, contentDescription = "Options")
+                    }
+                    DropdownMenu(
+                        expanded = showMenu,
+                        onDismissRequest = { showMenu = false }
+                    ) {
+                        DropdownMenuItem(
+                            text = { Text("Export Space") },
+                            onClick = {
+                                showMenu = false
+                                showExportDialog = true
+                            }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Import Space") },
+                            onClick = {
+                                showMenu = false
+                                filePickerLauncher.launch(arrayOf("application/json", "application/octet-stream"))
+                            }
+                        )
+                    }
+                }
             )
         },
         floatingActionButton = {
@@ -165,7 +236,143 @@ fun SpaceListScreen(
                 }
             )
         }
+
+        if (showExportDialog) {
+            ExportSpaceDialog(
+                spaces = spaces,
+                onDismiss = { showExportDialog = false },
+                onExport = { spaceId ->
+                    viewModel.exportSpace(context, spaceId)
+                    showExportDialog = false
+                }
+            )
+        }
+
+        importSpaceDto?.let { dto ->
+            ImportConfirmationDialog(
+                spaceDto = dto,
+                onDismiss = { importSpaceDto = null },
+                onConfirm = {
+                    viewModel.saveImportedSpace(dto) {
+                        importSpaceDto = null
+                        Toast.makeText(context, "Space imported successfully!", Toast.LENGTH_SHORT).show()
+                    }
+                }
+            )
+        }
     }
+}
+
+@Composable
+fun ImportConfirmationDialog(
+    spaceDto: SpaceDto,
+    onDismiss: () -> Unit,
+    onConfirm: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        icon = {
+            Icon(
+                Icons.Default.Workspaces,
+                contentDescription = null,
+                modifier = Modifier.size(30.4.dp),
+                tint = MaterialTheme.colorScheme.primary
+            )
+        },
+        title = { Text("Import Space?") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Do you want to import this space?")
+                Card(
+                    colors = CardDefaults.cardColors(
+                        containerColor = MaterialTheme.colorScheme.surfaceVariant
+                    ),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(modifier = Modifier.padding(16.dp)) {
+                        Text(
+                            text = spaceDto.name,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 18.sp
+                        )
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text("${spaceDto.members.size} members • ${spaceDto.expenses.size} expenses")
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(onClick = onConfirm) {
+                Text("Import")
+            }
+        },
+        dismissButton = {
+            OutlinedButton(onClick = onDismiss) {
+                Text("Cancel")
+            }
+        }
+    )
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun ExportSpaceDialog(
+    spaces: List<SpaceEntity>,
+    onDismiss: () -> Unit,
+    onExport: (Long) -> Unit
+) {
+    var expanded by remember { mutableStateOf(false) }
+    var selectedSpace by remember { mutableStateOf<SpaceEntity?>(null) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Export Space") },
+        text = {
+            Column {
+                Text("Select a space to export:", modifier = Modifier.padding(bottom = 8.dp))
+                ExposedDropdownMenuBox(
+                    expanded = expanded,
+                    onExpandedChange = { expanded = !expanded }
+                ) {
+                    TextField(
+                        value = selectedSpace?.name ?: "Select Space",
+                        onValueChange = {},
+                        readOnly = true,
+                        trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
+                        colors = ExposedDropdownMenuDefaults.textFieldColors(),
+                        modifier = Modifier.menuAnchor()
+                    )
+                    ExposedDropdownMenu(
+                        expanded = expanded,
+                        onDismissRequest = { expanded = false }
+                    ) {
+                        spaces.forEach { space ->
+                            DropdownMenuItem(
+                                text = { Text(space.name) },
+                                onClick = {
+                                    selectedSpace = space
+                                    expanded = false
+                                }
+                            )
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = { selectedSpace?.let { onExport(it.id) } },
+                enabled = selectedSpace != null
+            ) {
+                Text("Share")
+            }
+        },
+        dismissButton = {
+            OutlinedButton(onClick = onDismiss) {
+                Text("Cancel")
+            }
+        }
+    )
 }
 
 @OptIn(ExperimentalFoundationApi::class)

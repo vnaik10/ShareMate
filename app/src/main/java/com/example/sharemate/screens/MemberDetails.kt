@@ -1,4 +1,5 @@
-// ui/screens/MemberDetailScreen.kt (ENHANCED VERSION - Edit Feature + Bug Fixes)
+package com.example.sharemate.screens
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
@@ -13,10 +14,12 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.filled.Calculate
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
+import com.example.sharemate.ui.components.FloatingCalculator
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
@@ -37,10 +40,11 @@ import com.example.sharemate.data.entity.MemberEntity
 import com.example.sharemate.data.entity.SpaceEntity
 import com.example.sharemate.data.viewmodel.ExpenseViewModel
 import com.example.sharemate.util.SpaceManager.currentSpace
+import com.example.sharemate.R
+import androidx.compose.ui.res.painterResource
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.*
-
 
 data class ExpenseCategory(
     val emoji: String,
@@ -58,7 +62,9 @@ val expenseCategories = listOf(
     ExpenseCategory("💊", "Medical", Color(0xFFFF8787)),
     ExpenseCategory("📚", "Education", Color(0xFF74B9FF)),
     ExpenseCategory("🏠", "Rent", Color(0xFFFD79A8)),
-    ExpenseCategory("✏️", "Other", Color(0xFFB2BEB5))
+    ExpenseCategory("✏️", "Other", Color(0xFFB2BEB5)),
+    ExpenseCategory("🛍️", "Shopping", Color(0xFFFF9FF3)),
+    ExpenseCategory("✈️", "Travel", Color(0xFF54A0FF))
 )
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -72,15 +78,15 @@ fun MemberDetailScreen(
 ) {
     val members by viewModel.getMembersForSpace(spaceId)
         .collectAsStateWithLifecycle(initialValue = emptyList())
-    val allExpenses by viewModel.allExpenses.collectAsStateWithLifecycle(initialValue = emptyList())
+    val allExpenses by viewModel.getExpensesForSpace(spaceId)
+        .collectAsStateWithLifecycle(initialValue = emptyList())
 
     val otherMembers = remember(members, memberId) {
         members.filter { it.id != memberId }
     }
 
-    val memberExpenses = remember(allExpenses, memberId, members) {
-        val memberIds = members.map { it.id }.toSet()
-        allExpenses.filter { it.paidById == memberId && memberIds.contains(it.paidForId) }
+    val memberExpenses = remember(allExpenses, memberId) {
+        allExpenses.filter { it.paidById == memberId }
             .sortedByDescending { it.createdAt }
     }
 
@@ -104,80 +110,69 @@ fun MemberDetailScreen(
                             fontWeight = FontWeight.Bold,
                             fontSize = 20.sp
                         )
-                        Text(
-                            "Manage expenses",
-                            fontSize = 13.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
                     }
                 },
                 navigationIcon = {
                     IconButton(onClick = onBackClick) {
-                        Icon(
-                            imageVector = Icons.Default.ArrowBack,
-                            contentDescription = "Back"
-                        )
+                        Icon(Icons.Default.ArrowBack, contentDescription = "Back")
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.surface,
-                    titleContentColor = MaterialTheme.colorScheme.onSurface
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerLowest
                 )
             )
         }
     ) { paddingValues ->
-        if (otherMembers.isEmpty()) {
-            EmptyStateView(modifier = Modifier.padding(paddingValues))
-        } else {
-            LazyColumn(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(paddingValues)
-                    .background(MaterialTheme.colorScheme.surfaceContainerLowest),
-                contentPadding = PaddingValues(16.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp)
-            ) {
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(paddingValues)
+                .background(MaterialTheme.colorScheme.surfaceContainerLowest),
+            contentPadding = PaddingValues(16.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
+            item {
+                TotalSummaryCard(
+                    memberName = memberName,
+                    totalAmount = totalAmount,
+                    expenseCount = memberExpenses.size,
+                    currentSpace = currentSpace
+                )
+            }
+            item {
+                EnhancedPayForAllSection(
+                    viewModel = viewModel,
+                    paidById = memberId,
+                    paidByName = memberName,
+                    otherMembers = otherMembers,
+                    spaceId = spaceId
+                )
+            }
+            item {
+                Text(
+                    text = "Individual Expenses",
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = Color.White,
+                    modifier = Modifier.padding(top = 8.dp, bottom = 4.dp)
+                )
+            }
+            otherMembers.forEach { friend ->
                 item {
-                    TotalSummaryCard(
-                        memberName = memberName,
-                        totalAmount = totalAmount,
-                        expenseCount = memberExpenses.size,
-                        currentSpace
-                    )
-                }
-                item {
-                    EnhancedPayForAllSection(
+                    EnhancedFriendExpenseSection(
                         viewModel = viewModel,
+                        friendId = friend.id,
+                        friendName = friend.name,
                         paidById = memberId,
                         paidByName = memberName,
-                        otherMembers = otherMembers
+                        expenses = expensesByFriend[friend] ?: emptyList(),
+                        currentSpace = currentSpace,
+                        spaceId = spaceId
                     )
                 }
-                item {
-                    Text(
-                        text = "Individual Expenses",
-                        fontSize = 18.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.padding(top = 8.dp, bottom = 4.dp)
-                    )
-                }
-                otherMembers.forEach { friend ->
-                    item {
-                        EnhancedFriendExpenseSection(
-                            viewModel = viewModel,
-                            friendId = friend.id,
-                            friendName = friend.name,
-                            paidById = memberId,
-                            paidByName = memberName,
-                            expenses = expensesByFriend[friend] ?: emptyList(),
-                            currentSpace
-                        )
-                    }
-                }
-                item {
-                    Spacer(modifier = Modifier.height(16.dp))
-                }
+            }
+            item {
+                Spacer(modifier = Modifier.height(16.dp))
             }
         }
     }
@@ -257,79 +252,120 @@ fun EnhancedPayForAllSection(
     viewModel: ExpenseViewModel,
     paidById: Long,
     paidByName: String,
-    otherMembers: List<MemberEntity>
+    otherMembers: List<MemberEntity>,
+    spaceId: Long
 ) {
     var showBottomSheet by remember { mutableStateOf(false) }
+    var showCalculator by remember { mutableStateOf(false) }
 
     Card(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(16.dp),
+        shape = RoundedCornerShape(20.dp),
         colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.tertiaryContainer
+            containerColor = MaterialTheme.colorScheme.secondaryContainer
         ),
-        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+        elevation = CardDefaults.cardElevation(defaultElevation = 4.dp)
     ) {
-        Column(
+        Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(20.dp)
+                .background(
+                    Brush.horizontalGradient(
+                        colors = listOf(
+                            MaterialTheme.colorScheme.secondaryContainer,
+                            MaterialTheme.colorScheme.secondary
+                        )
+                    )
+                )
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(24.dp)
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(48.dp)
-                        .clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.onTertiaryContainer.copy(alpha = 0.1f)),
-                    contentAlignment = Alignment.Center
+                // ── Header Row ──────────────────────────────────────────────
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(16.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    // Groups icon circle
+                    Box(
+                        modifier = Modifier
+                            .size(52.dp)
+                            .clip(CircleShape)
+                            .background(Color.White.copy(alpha = 0.2f)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Groups,
+                            contentDescription = null,
+                            tint = Color.White,
+                            modifier = Modifier.size(30.dp)
+                        )
+                    }
+
+                    // Title + subtitle
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Split Bill",
+                            fontSize = 20.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White
+                        )
+                        Text(
+                            text = "Divide equally among friends",
+                            fontSize = 14.sp,
+                            color = Color.White.copy(alpha = 0.8f)
+                        )
+                    }
+
+                    // ── Calculator button — right end of header row ──
+                    IconButton(
+                        onClick = { showCalculator = true },
+                        modifier = Modifier
+                            .size(40.dp)
+                            .background(Color.White.copy(alpha = 0.15f), RoundedCornerShape(12.dp))
+                    ) {
+                        Icon(
+                            painter = painterResource(id = R.drawable.calculator),
+                            contentDescription = "Open Calculator",
+                            tint = Color.Unspecified,
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(20.dp))
+
+                // ── Action Button ────────────────────────────────────────────
+                Button(
+                    onClick = { showBottomSheet = true },
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(14.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = Color.White,
+                        contentColor = MaterialTheme.colorScheme.secondaryContainer
+                    ),
+                    contentPadding = PaddingValues(vertical = 16.dp)
                 ) {
                     Icon(
-                        imageVector = Icons.Outlined.Groups,
+                        imageVector = Icons.Default.Add,
                         contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onTertiaryContainer,
-                        modifier = Modifier.size(28.dp)
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        "Add Group Expense",
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.Bold
                     )
                 }
-                Column {
-                    Text(
-                        text = "Split Bill",
-                        fontSize = 18.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onTertiaryContainer
-                    )
-                    Text(
-                        text = "Divide equally among friends",
-                        fontSize = 13.sp,
-                        color = MaterialTheme.colorScheme.onTertiaryContainer.copy(alpha = 0.7f)
-                    )
-                }
-            }
-
-            Spacer(modifier = Modifier.height(16.dp))
-
-            Button(
-                onClick = { showBottomSheet = true },
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(12.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = MaterialTheme.colorScheme.onTertiaryContainer,
-                    contentColor = MaterialTheme.colorScheme.tertiaryContainer
-                ),
-                contentPadding = PaddingValues(vertical = 14.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.Default.Add,
-                    contentDescription = null,
-                    modifier = Modifier.size(20.dp)
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-                Text("Add Group Expense", fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
             }
         }
     }
 
+    // ── Bottom Sheet ─────────────────────────────────────────────────────────
     if (showBottomSheet) {
         ProfessionalSplitBillBottomSheet(
             memberName = paidByName,
@@ -342,15 +378,20 @@ fun EnhancedPayForAllSection(
                         description = description,
                         amount = perPersonAmount,
                         paidById = paidById,
-                        paidForId = friend.id
+                        paidForId = friend.id,
+                        spaceId = spaceId
                     )
                 }
                 showBottomSheet = false
             }
         )
     }
-}
 
+    // ── Floating Calculator ───────────────────────────────────────────────────
+    if (showCalculator) {
+        FloatingCalculator(onDismiss = { showCalculator = false })
+    }
+}
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ProfessionalSplitBillBottomSheet(
@@ -370,6 +411,7 @@ fun ProfessionalSplitBillBottomSheet(
         mutableStateOf(otherMembers.map { it.id }.toSet())
     }
     var showMoreCategories by remember { mutableStateOf(false) }
+    var showCalculator by remember { mutableStateOf(false) }
 
 
     LaunchedEffect(selectedCategory) {
@@ -386,12 +428,31 @@ fun ProfessionalSplitBillBottomSheet(
         dragHandle = {
             Column(modifier = Modifier.fillMaxWidth()) {
                 BottomSheetDefaults.DragHandle()
-                Text(
-                    "Split Bill",
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier.padding(start = 24.dp, bottom = 12.dp)
-                )
+                Row(
+                    modifier = Modifier.padding(start = 24.dp, bottom = 12.dp, end = 24.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        "Split Bill",
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.weight(1f)
+                    )
+                    IconButton(
+                        onClick = { showCalculator = true },
+                        modifier = Modifier
+                            .size(36.dp)
+                            .background(Color.Gray.copy(0.5f), CircleShape)
+                    ) {
+                        Icon(
+                            painter = painterResource(id = R.drawable.calculator),
+                            contentDescription = "Calculator",
+                            tint = Color.Unspecified,
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
+                }
                 HorizontalDivider(
                     color = MaterialTheme.colorScheme.outlineVariant
                 )
@@ -689,8 +750,8 @@ fun ProfessionalSplitBillBottomSheet(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .padding(12.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
                             ) {
                                 Checkbox(
                                     checked = selectedFriends.contains(friend.id),
@@ -793,33 +854,27 @@ fun ProfessionalSplitBillBottomSheet(
                 enabled = isValid,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(52.dp),
-                shape = RoundedCornerShape(12.dp),
-                contentPadding = PaddingValues(0.dp)
             ) {
-                Row(
-                    horizontalArrangement = Arrangement.Center,
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.fillMaxSize()
-                ) {
-                    Icon(
-                        imageVector = Icons.Outlined.Done,
-                        contentDescription = null,
-                        modifier = Modifier.size(20.dp)
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = if (isValid) "Split & Add" else "Complete form",
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
+                Icon(
+                    imageVector = Icons.Outlined.Done,
+                    contentDescription = null,
+                    modifier = Modifier.size(20.dp)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = if (isValid) "Split & Add" else "Complete form",
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
-
             Spacer(modifier = Modifier.height(8.dp))
         }
+    }
+
+    if (showCalculator) {
+        FloatingCalculator(onDismiss = { showCalculator = false })
     }
 }
 
@@ -877,7 +932,8 @@ fun EnhancedFriendExpenseSection(
     paidById: Long,
     paidByName: String,
     expenses: List<ExpenseEntity>,
-    currentSpace: SpaceEntity?
+    currentSpace: SpaceEntity?,
+    spaceId: Long
 ) {
     var showAddDialog by remember { mutableStateOf(false) }
     val totalAmount = expenses.sumOf { it.amount }
@@ -936,7 +992,7 @@ fun EnhancedFriendExpenseSection(
                             Text(
                                 text = "${currentSpace?.currencySymbol}${String.format("%.2f", totalAmount)}",
                                 fontSize = 14.sp,
-                                color = MaterialTheme.colorScheme.primary,
+                                color = Color.White,
                                 fontWeight = FontWeight.Bold
                             )
                             Text(
@@ -978,7 +1034,8 @@ fun EnhancedFriendExpenseSection(
                                 description = editedExpense.description,
                                 amount = editedExpense.amount,
                                 paidById = editedExpense.paidById,
-                                paidForId = editedExpense.paidForId
+                                paidForId = editedExpense.paidForId,
+                                spaceId = spaceId
                             )
                         },
                         onDelete = { viewModel.deleteExpense(expense) }
@@ -1002,7 +1059,8 @@ fun EnhancedFriendExpenseSection(
                     description = description,
                     amount = amount,
                     paidById = paidById,
-                    paidForId = friendId
+                    paidForId = friendId,
+                    spaceId = spaceId
                 )
                 showAddDialog = false
             },

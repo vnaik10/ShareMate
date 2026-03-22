@@ -5,9 +5,14 @@ import com.example.sharemate.data.currency.data.CountryResponseItem
 class CurrencyRepository {
     suspend fun getAllCountries(): List<CountryResponseItem> {
         return try {
-            RetrofitClient.countriesApi.getAllCountries()
+            val response = RetrofitClient.countriesApi.getAllCountries()
+            if (response.isEmpty()) {
+                com.example.sharemate.data.currency.data.FallbackCurrencies.list
+            } else {
+                response
+            }
         } catch (e: Exception) {
-            emptyList()
+            com.example.sharemate.data.currency.data.FallbackCurrencies.list
         }
     }
 

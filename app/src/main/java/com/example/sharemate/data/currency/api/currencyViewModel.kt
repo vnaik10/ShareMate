@@ -16,6 +16,9 @@ class CurrencyViewModel : ViewModel() {
     private val _countries = MutableStateFlow<List<CountryResponseItem>>(emptyList())
     val countries: StateFlow<List<CountryResponseItem>> = _countries.asStateFlow()
 
+    private val _isUsingFallback = MutableStateFlow(false)
+    val isUsingFallback: StateFlow<Boolean> = _isUsingFallback.asStateFlow()
+
     private val _isLoading = MutableStateFlow(false)
     val isLoading: StateFlow<Boolean> = _isLoading.asStateFlow()
 
@@ -30,7 +33,9 @@ class CurrencyViewModel : ViewModel() {
             try {
                 val response = repository.getAllCountries()
                 _countries.value = response
-
+                
+                // Check if we are using fallback data
+                _isUsingFallback.value = response == com.example.sharemate.data.currency.data.FallbackCurrencies.list
 
                 Log.d("CurrencyViewModel", "Total countries: ${response.size}")
                 response.take(5).forEach { country ->
@@ -46,6 +51,9 @@ class CurrencyViewModel : ViewModel() {
 
             } catch (e: Exception) {
                 Log.e("CurrencyViewModel", "Error fetching countries", e)
+                // If repository throws (though it currently catches), fallback here too just in case
+                _countries.value = com.example.sharemate.data.currency.data.FallbackCurrencies.list
+                _isUsingFallback.value = true
             } finally {
                 _isLoading.value = false
             }

@@ -12,15 +12,12 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalFocusManager
@@ -43,14 +40,23 @@ import kotlinx.coroutines.launch
 import kotlin.compareTo
 import kotlin.text.compareTo
 
+import android.widget.Toast
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Label
+import androidx.compose.ui.platform.LocalContext
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CreateSpaceScreen(
     viewModel: ExpenseViewModel,
     currencyViewModel: CurrencyViewModel,
     onNext: (Long, String, Int) -> Unit,
-    onBackClick: () -> Unit
+    onBackClick: () -> Unit,
+    spaceId: Long? = null
 ) {
+    val isEditMode = spaceId != null && spaceId > 0
+    val context = LocalContext.current
+
     var spaceName by remember { mutableStateOf("") }
     var numberOfPeople by remember { mutableStateOf("") }
     var selectedCurrency by remember { mutableStateOf<Triple<String, String, String>?>(null) }
@@ -60,12 +66,24 @@ fun CreateSpaceScreen(
     var isLoading by remember { mutableStateOf(false) }
     var currencySearchQuery by remember { mutableStateOf("") }
     var showCurrencyDropdown by remember { mutableStateOf(false) }
-    var isCurrencyEditMode by remember { mutableStateOf(false) } // NEW: Track edit mode
+    var isCurrencyEditMode by remember { mutableStateOf(false) }
     val focusManager = LocalFocusManager.current
-    val keyboardController = LocalSoftwareKeyboardController.current // NEW: Keyboard controller
+    val keyboardController = LocalSoftwareKeyboardController.current
 
     val countries by currencyViewModel.countries.collectAsStateWithLifecycle(initialValue = emptyList())
     val countriesLoading by currencyViewModel.isLoading.collectAsStateWithLifecycle(initialValue = false)
+    val isUsingFallback by currencyViewModel.isUsingFallback.collectAsStateWithLifecycle(initialValue = false)
+
+    // Show toast when dropdown is opened and using fallback
+    LaunchedEffect(showCurrencyDropdown, isUsingFallback) {
+        if (showCurrencyDropdown && isUsingFallback) {
+            Toast.makeText(
+                context,
+                "Connect to internet to load more countries if you can't find yours",
+                Toast.LENGTH_LONG
+            ).show()
+        }
+    }
 
     val coroutineScope = rememberCoroutineScope()
     val scrollState = rememberScrollState()
@@ -73,31 +91,53 @@ fun CreateSpaceScreen(
     val existingSpaceNames by viewModel.allSpaces
         .collectAsStateWithLifecycle(initialValue = emptyList())
 
-    val existingNames = existingSpaceNames.map { it.name.trim() }
+    // Exclude current space name from validation in edit mode
+    val existingNames = remember(existingSpaceNames, spaceName, isEditMode) {
+        if (isEditMode) {
+            existingSpaceNames.filter { it.id != spaceId }.map { it.name.trim() }
+        } else {
+            existingSpaceNames.map { it.name.trim() }
+        }
+    }
 
+    // Load existing space data if in edit mode
+    LaunchedEffect(spaceId) {
+        if (isEditMode && spaceId != null) {
+            val space = viewModel.getSpaceById(spaceId)
+            if (space != null) {
+                spaceName = space.name
+                numberOfPeople = space.numberOfPeople.toString()
+                selectedCurrency = Triple(space.currencyCode, space.currencySymbol, "") // Country name unknown, but code/symbol enough
+                currencySearchQuery = "${space.currencyCode} - ${space.currencySymbol}"
+            }
+        }
+    }
 
-    val filteredList = countries.flatMap { country ->
-        country.currencies?.map { (code, info) ->
-            CurrencyItem(
-                currencyCode = code,
-                currencySymbol = info.symbol,
-                countryName = country.name.common,
-                countryCode = country.countryCode,
-                flagUrl = country.flags.png
-            )
-        } ?: emptyList()
-    }.distinctBy { it.currencyCode }
+    val filteredList = remember(countries) {
+        countries.flatMap { country ->
+            country.currencies?.map { (code, info) ->
+                CurrencyItem(
+                    currencyCode = code,
+                    currencySymbol = info.symbol,
+                    countryName = country.name.common,
+                    countryCode = country.countryCode,
+                    flagUrl = country.flags.png
+                )
+            } ?: emptyList()
+        }
+    }
 
     val query = currencySearchQuery.trim().lowercase()
 
-    val currencyList = if (query.isBlank()) {
-        filteredList
-    } else {
-
-        filteredList.filter { item ->
-            item.countryName.lowercase().startsWith(query) ||
-                    item.countryCode.lowercase().startsWith(query) ||
-                    item.currencyCode.lowercase().startsWith(query)
+    val currencyList = remember(filteredList, query) {
+        if (query.isBlank()) {
+            filteredList
+        } else {
+            filteredList.filter { item ->
+                item.countryName.lowercase().startsWith(query) ||
+                        item.countryCode.lowercase().startsWith(query) ||
+                        item.currencyCode.lowercase().startsWith(query)
+            }
         }
     }
 
@@ -106,7 +146,7 @@ fun CreateSpaceScreen(
             TopAppBar(
                 title = {
                     Text(
-                        "Create Space",
+                        if (isEditMode) "Edit Space" else "Create Space",
                         fontWeight = FontWeight.Bold,
                         fontSize = 20.sp
                     )
@@ -118,7 +158,9 @@ fun CreateSpaceScreen(
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
                     containerColor = MaterialTheme.colorScheme.surface,
-                    titleContentColor = MaterialTheme.colorScheme.onSurface
+                    titleContentColor = MaterialTheme.colorScheme.onSurface,
+                    actionIconContentColor = MaterialTheme.colorScheme.onSurface,
+                    navigationIconContentColor = MaterialTheme.colorScheme.onSurface
                 )
             )
         }
@@ -130,76 +172,64 @@ fun CreateSpaceScreen(
                 .verticalScroll(scrollState)
                 .padding(horizontal = 24.dp, vertical = 16.dp),
         ) {
-            // Progress indicator
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
+            if (!isEditMode) {
+                // Progress indicator
                 LinearProgressIndicator(
                     progress = { 0.5f },
                     modifier = Modifier
-                        .weight(1f)
-                        .height(4.dp)
-                        .clip(RoundedCornerShape(2.dp)),
+                        .fillMaxWidth()
+                        .height(6.dp)
+                        .clip(RoundedCornerShape(3.dp)),
                     color = MaterialTheme.colorScheme.primary,
+                    trackColor = MaterialTheme.colorScheme.surfaceVariant
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(
+                    "Step 1 of 2",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.primary
                 )
             }
-            Text(
-                "Step 1 of 2",
-                fontSize = 14.sp,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(start = 12.dp)
-            )
-            // Cute workspace icon
-            // Replace the icon section with this:
-            Box(
-                modifier = Modifier.fillMaxWidth(),
-                contentAlignment = Alignment.Center
+
+            Spacer(modifier = Modifier.height(24.dp))
+
+            // Header Section
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(16.dp)
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(80.dp)
-                        .clip(RoundedCornerShape(20.dp))
-                        .background(
-                            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.3f)
-                        ),
-                    contentAlignment = Alignment.Center
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = MaterialTheme.colorScheme.primaryContainer,
+                    modifier = Modifier.size(56.dp)
                 ) {
-                    Image(
-                        painter = painterResource(id = R.drawable.logo),
-                        contentDescription = "App Logo",
-                        modifier = Modifier
-                            .size(60.dp)  // Increased from 44.dp to 60.dp for zoom effect
-                            .clip(CircleShape) .graphicsLayer {
-                                scaleX = 1.3f  // Zoom in by 50%
-                                scaleY = 1.3f  // Zoom in by 50%
-                            },
-                        contentScale = ContentScale.Crop  // Changed from Fit to Crop
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            Icons.Default.Workspaces,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                            modifier = Modifier.size(28.dp)
+                        )
+                    }
+                }
+                Column {
+                    Text(
+                        if (isEditMode) "Update Details" else "Space Details",
+                        style = MaterialTheme.typography.headlineSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        if (isEditMode) "Update your space information" else "Name your space and set the currency",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
             }
 
             Spacer(modifier = Modifier.height(32.dp))
 
-            // Title
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text(
-                    "Space Details",
-                    fontSize = 26.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-
-                Text(
-                    "Create a space for your trip, event, or group expense tracking",
-                    fontSize = 14.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    lineHeight = 20.sp
-                )
-            }
-            Spacer(modifier = Modifier.height(32.dp))
-
+            // Form Fields
             OutlinedTextField(
                 value = spaceName,
                 onValueChange = {
@@ -208,7 +238,7 @@ fun CreateSpaceScreen(
                 },
                 label = { Text("Space Name") },
                 placeholder = { Text("e.g., Goa Trip, Team Dinner") },
-                leadingIcon = { Icon(Icons.Default.Label, contentDescription = null) },
+                leadingIcon = { Icon(Icons.AutoMirrored.Filled.Label, contentDescription = null) },
                 isError = showSpaceNameError,
                 supportingText = {
                     if (showSpaceNameError) {
@@ -224,9 +254,14 @@ fun CreateSpaceScreen(
                 },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(12.dp)
+                shape = RoundedCornerShape(12.dp),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedBorderColor = MaterialTheme.colorScheme.primary,
+                    unfocusedBorderColor = MaterialTheme.colorScheme.outline
+                )
             )
 
+            Spacer(modifier = Modifier.height(16.dp))
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -241,15 +276,9 @@ fun CreateSpaceScreen(
                             showPeopleError = false
                         }
                     },
-                    label = {  Text(
-                        "People",
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )},
+                    label = { Text("People", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     placeholder = { Text("1-100") },
-                    leadingIcon = {
-                        Icon(Icons.Default.Group, contentDescription = null)
-                    },
+                    leadingIcon = { Icon(Icons.Default.Group, contentDescription = null) },
                     isError = showPeopleError,
                     supportingText = {
                         if (showPeopleError) {
@@ -257,7 +286,7 @@ fun CreateSpaceScreen(
                         }
                     },
                     singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Next),
                     modifier = Modifier.weight(0.4f),
                     shape = RoundedCornerShape(12.dp),
                 )
@@ -270,42 +299,33 @@ fun CreateSpaceScreen(
                         else
                             currencySearchQuery,
                         onValueChange = {
-                            currencySearchQuery = it
-                            isCurrencyEditMode = true 
-                            showCurrencyError = false
-                            showCurrencyDropdown = true
+                            if (!isEditMode) {
+                                currencySearchQuery = it
+                                isCurrencyEditMode = true
+                                showCurrencyError = false
+                                showCurrencyDropdown = true
+                            }
                         },
-                        label = {  Text(
-                            "Currency",
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        ) },
+                        label = { Text("Currency", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                         placeholder = { Text("Search...") },
-                        leadingIcon = {
-                            Icon(Icons.Default.AttachMoney, contentDescription = null)
-                        },
+                        leadingIcon = { Icon(Icons.Default.AttachMoney, contentDescription = null) },
                         trailingIcon = {
-                            if (selectedCurrency != null && !isCurrencyEditMode) {
-                                // FIX: Show clear button when currency is selected
+                            if (!isEditMode) {
                                 IconButton(
                                     onClick = {
-                                        selectedCurrency = null
-                                        currencySearchQuery = ""
-                                        isCurrencyEditMode = false
-                                        showCurrencyDropdown = false
-                                    }
-                                ) {
-                                    Icon(Icons.Default.Close, contentDescription = "Clear currency")
-                                }
-                            } else {
-                                // FIX: Show dropdown toggle only in edit mode
-                                IconButton(
-                                    onClick = {
-                                        showCurrencyDropdown = !showCurrencyDropdown
+                                        if (selectedCurrency != null && !isCurrencyEditMode) {
+                                            selectedCurrency = null
+                                            currencySearchQuery = ""
+                                            isCurrencyEditMode = false
+                                            showCurrencyDropdown = false
+                                        } else {
+                                            showCurrencyDropdown = !showCurrencyDropdown
+                                        }
                                     }
                                 ) {
                                     Icon(
-                                        if (showCurrencyDropdown) Icons.Default.KeyboardArrowUp
+                                        if (selectedCurrency != null && !isCurrencyEditMode) Icons.Default.Close
+                                        else if (showCurrencyDropdown) Icons.Default.KeyboardArrowUp
                                         else Icons.Default.KeyboardArrowDown,
                                         contentDescription = "Toggle dropdown"
                                     )
@@ -315,13 +335,13 @@ fun CreateSpaceScreen(
                         isError = showCurrencyError,
                         supportingText = {
                             if (showCurrencyError) {
-                                Text("Select currency", fontSize = 11.sp)
+                                Text("Required", fontSize = 11.sp)
                             }
                         },
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(
                             keyboardType = KeyboardType.Text,
-                            imeAction = ImeAction.Done // FIX: Add IME action
+                            imeAction = ImeAction.Done
                         ),
                         keyboardActions = KeyboardActions(
                             onDone = {
@@ -331,98 +351,94 @@ fun CreateSpaceScreen(
                             }
                         ),
                         modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(12.dp)
+                        shape = RoundedCornerShape(12.dp),
+                        enabled = !isEditMode,
+                        readOnly = isEditMode
                     )
                 }
             }
 
             // Currency Dropdown
-            if (showCurrencyDropdown && currencyList.isNotEmpty()) {
-                Card(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(max = 240.dp).padding(bottom = 18.dp),
-
-                    shape = RoundedCornerShape(12.dp),
-                    elevation = CardDefaults.cardElevation(defaultElevation = 4.dp),
-                    colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.surface
-                    ),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-                ) {
-                    LazyColumn(
-                        modifier = Modifier.fillMaxWidth()
+            if (showCurrencyDropdown && !isEditMode) {
+                if (currencyList.isNotEmpty()) {
+                    Card(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 240.dp)
+                            .padding(bottom = 18.dp),
+                        shape = RoundedCornerShape(12.dp),
+                        elevation = CardDefaults.cardElevation(defaultElevation = 6.dp),
+                        colors = CardDefaults.cardColors(
+                            containerColor = MaterialTheme.colorScheme.surfaceContainer
+                        )
                     ) {
-                        items(currencyList.take(50)) { item ->
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clickable {
-                                        selectedCurrency = Triple(
-                                            item.currencyCode,
-                                            item.currencySymbol,
-                                            item.countryName
-                                        )
-                                        currencySearchQuery = ""
-                                        showCurrencyDropdown = false
-                                        isCurrencyEditMode = false // FIX: Reset edit mode
-                                        showCurrencyError = false
-                                        keyboardController?.hide() // FIX: Dismiss keyboard
-                                        focusManager.clearFocus()
-                                    }
-                                    .padding(horizontal = 16.dp, vertical = 12.dp),
-                                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                // Flag
-                                AsyncImage(
-                                    model = item.flagUrl,
-                                    contentDescription = null,
+                        LazyColumn(
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            items(currencyList) { item ->
+                                Row(
                                     modifier = Modifier
-                                        .size(28.dp)
-                                        .clip(RoundedCornerShape(4.dp)),
-                                    contentScale = ContentScale.Crop
-                                )
-
-                                // Country Name
-                                Text(
-                                    text = item.countryName,
-                                    fontSize = 14.sp,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    modifier = Modifier.weight(1f)
-                                )
-
-                                // Currency Code
-                                Text(
-                                    text = item.currencyCode,
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = MaterialTheme.colorScheme.primary
-                                )
-                            }
-
-                            if (currencyList.indexOf(item) < currencyList.lastIndex) {
+                                        .fillMaxWidth()
+                                        .clickable {
+                                            selectedCurrency = Triple(
+                                                item.currencyCode,
+                                                item.currencySymbol,
+                                                item.countryName
+                                            )
+                                            currencySearchQuery = ""
+                                            showCurrencyDropdown = false
+                                            isCurrencyEditMode = false
+                                            showCurrencyError = false
+                                            keyboardController?.hide()
+                                            focusManager.clearFocus()
+                                        }
+                                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    AsyncImage(
+                                        model = item.flagUrl,
+                                        contentDescription = null,
+                                        modifier = Modifier
+                                            .size(24.dp)
+                                            .clip(RoundedCornerShape(4.dp)),
+                                        contentScale = ContentScale.Crop
+                                    )
+                                    Text(
+                                        text = item.countryName,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    Text(
+                                        text = item.currencyCode,
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                }
                                 HorizontalDivider(
                                     modifier = Modifier.padding(horizontal = 16.dp),
-                                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+                                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.2f)
                                 )
                             }
                         }
                     }
-                }
-            } else if (showCurrencyDropdown && countriesLoading) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(100.dp)
-                        .padding(8.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    CircularProgressIndicator(modifier = Modifier.size(32.dp))
+                } else if (countriesLoading) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(16.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        CircularProgressIndicator(modifier = Modifier.size(24.dp))
+                    }
                 }
             }
 
-            // Next Button
+            Spacer(modifier = Modifier.weight(1f))
+            Spacer(modifier = Modifier.height(24.dp))
+
+            // Next/Save Button
             Button(
                 onClick = {
                     val trimmedName = spaceName.trim()
@@ -439,41 +455,61 @@ fun CreateSpaceScreen(
                     if (isSpaceNameValid && isPeopleValid && isCurrencyValid) {
                         isLoading = true
                         coroutineScope.launch {
-                            val spaceId = viewModel.addSpace(
-                                name = trimmedName,
-                                numberOfPeople = peopleCount,
-                                currencyCode = selectedCurrency!!.first,
-                                currencySymbol = selectedCurrency!!.second
-                            )
-                            isLoading = false
-                            onNext(spaceId, trimmedName, peopleCount)
+                            try {
+                                if (isEditMode && spaceId != null) {
+                                    viewModel.editSpace(
+                                        spaceId = spaceId,
+                                        name = trimmedName,
+                                        numberOfPeople = peopleCount!!
+                                    )
+                                    isLoading = false
+                                    onBackClick()
+                                } else {
+                                    val newSpaceId = viewModel.addSpace(
+                                        name = trimmedName,
+                                        numberOfPeople = peopleCount!!,
+                                        currencyCode = selectedCurrency!!.first,
+                                        currencySymbol = selectedCurrency!!.second
+                                    )
+                                    isLoading = false
+                                    onNext(newSpaceId, trimmedName, peopleCount)
+                                }
+                            } catch (e: Exception) {
+                                isLoading = false
+                                android.widget.Toast.makeText(context, "Error: ${e.message}", android.widget.Toast.LENGTH_LONG).show()
+                            }
                         }
                     }
-
                 },
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(56.dp),
-                shape = RoundedCornerShape(12.dp),
-                enabled = !isLoading && !countriesLoading
+                shape = RoundedCornerShape(16.dp),
+                enabled = !isLoading && (!countriesLoading || isEditMode),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary
+                )
             ) {
                 if (isLoading) {
                     CircularProgressIndicator(
                         modifier = Modifier.size(24.dp),
                         color = MaterialTheme.colorScheme.onPrimary,
-                        strokeWidth = 2.dp
+                        strokeWidth = 2.5.dp
                     )
                 } else {
-                    Row(
-                        horizontalArrangement = Arrangement.Center,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text("Continue", fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                    Text(
+                        if (isEditMode) "Save Changes" else "Continue",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold
+                    )
+                    if (!isEditMode) {
                         Spacer(modifier = Modifier.width(8.dp))
                         Icon(Icons.Default.ArrowForward, contentDescription = null)
                     }
                 }
             }
+            Spacer(modifier = Modifier.height(16.dp))
         }
     }
 }

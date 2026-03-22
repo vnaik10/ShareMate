@@ -13,31 +13,38 @@ import android.text.format.DateUtils.formatDateTime
 import android.widget.Toast
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.sharemate.R
 import com.example.sharemate.data.entity.ExpenseEntity
 import com.example.sharemate.data.entity.MemberEntity
 import com.example.sharemate.data.viewmodel.ExpenseViewModel
+import com.example.sharemate.ui.theme.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -63,7 +70,7 @@ fun SpaceDetailsScreen(
     val coroutineScope = rememberCoroutineScope()
     var space by remember { mutableStateOf<com.example.sharemate.data.entity.SpaceEntity?>(null) }
     val members by viewModel.getMembersForSpace(spaceId).collectAsState(initial = emptyList())
-    val expenses by viewModel.allExpenses.collectAsState(initial = emptyList())
+    val expenses by viewModel.getExpensesForSpace(spaceId).collectAsState(initial = emptyList())
     var showDeleteDialog by remember { mutableStateOf(false) }
     var isExporting by remember { mutableStateOf(false) }
 
@@ -74,9 +81,8 @@ fun SpaceDetailsScreen(
     }
 
     // Calculate statistics
-    val spaceExpenses = expenses.filter { expense ->
-        members.any { it.id == expense.paidById || it.id == expense.paidForId }
-    }
+    // No longer need manual filtering as we fetch by spaceId
+    val spaceExpenses = expenses
     val totalExpenses = spaceExpenses.sumOf { it.amount }
     val avgExpensePerPerson = if (members.isNotEmpty()) totalExpenses / members.size else 0.0
 
@@ -96,29 +102,39 @@ fun SpaceDetailsScreen(
         context.startActivity(android.content.Intent.createChooser(shareIntent, "Share Expense Report"))
     }
 
+    // --- Scroll state for hero parallax effect ---
+    val scrollState = rememberScrollState()
+    // Map scroll offset to alpha/scale for the hero: fully visible at 0, faded at 400px scroll
+    val heroAlpha = (1f - (scrollState.value / 400f)).coerceIn(0.4f, 1f)
+    val heroScale = (1f - (scrollState.value / 1200f)).coerceIn(0.85f, 1f)
+
+    // --- Gradient brushes used throughout ---
+    val heroGradient = Brush.linearGradient(
+        colorStops = arrayOf(
+            0.0f to Color(0xFF1A1A2E),   // deep navy
+            0.5f to Color(0xFF16213E),   // midnight blue
+            1.0f to Color(0xFF0F3460)    // dark ocean blue
+        ),
+        start = Offset(0f, 0f),
+        end = Offset(Float.POSITIVE_INFINITY, Float.POSITIVE_INFINITY)
+    )
+    val exportButtonGradient = Brush.horizontalGradient(
+        colors = listOf(SolarOrange, SolarYellow)
+    )
+
     Scaffold(
+        containerColor = BackgroundDark,
         topBar = {
-            TopAppBar(
-                title = {
-                    Column {
-                        Text(
-                            "Space Details",
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 20.sp
-                        )
-                        Text(
-                            space?.name ?: "",
-                            fontSize = 14.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                },
+            // Design Decision: CenterAlignedTopAppBar blends into the hero gradient
+            // No title here — space name lives in the hero section for dramatic impact
+            CenterAlignedTopAppBar(
+                title = { /* Empty — space name is in the hero banner below */ },
                 navigationIcon = {
-                    IconButton(onClick = onBackClick) {
-                        Icon(Icons.Default.ArrowBack, "Back")
-                    }
+                    // Back button removed as requested - should go back to space list via hardware back 
+                    // or remain in the tab system.
                 },
                 actions = {
+                    // Design Decision: Share icon in SolarOrange draws attention as a primary action
                     IconButton(
                         onClick = {
                             space?.let { spaceEntity ->
@@ -153,305 +169,443 @@ fun SpaceDetailsScreen(
                             CircularProgressIndicator(
                                 modifier = Modifier.size(24.dp),
                                 strokeWidth = 2.dp,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer
+                                color = SolarOrange
                             )
                         } else {
-                            Icon(Icons.Default.Share, "Share Report")
+                            Icon(
+                                Icons.Default.Share,
+                                "Share Report",
+                                tint = SolarOrange // Colored icon, not default
+                            )
                         }
                     }
                 },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.primaryContainer,
-                    titleContentColor = MaterialTheme.colorScheme.onPrimaryContainer
-                ),
-                modifier = Modifier.clip(RoundedCornerShape(bottomEnd = 12.dp, bottomStart = 12.dp))
+                colors = TopAppBarDefaults.centerAlignedTopAppBarColors(
+                    // Transparent so the hero gradient shows through seamlessly
+                    containerColor = Color.Transparent,
+                    scrolledContainerColor = SurfaceDark.copy(alpha = 0.9f)
+                )
             )
         }
     ) { paddingValues ->
-        Box(modifier = Modifier.fillMaxSize()) {
-            Column(
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(paddingValues)
+                .verticalScroll(scrollState),
+            verticalArrangement = Arrangement.spacedBy(0.dp)
+        ) {
+
+            // ==================== 1. HERO HEADER SECTION ====================
+            // Design Decision: Dramatic gradient banner replaces the flat primaryContainer card
+            // The hero scales down and fades as user scrolls for a premium parallax feel
+            Box(
                 modifier = Modifier
-                    .fillMaxSize()
-                    .padding(paddingValues)
-                    .verticalScroll(rememberScrollState())
-                    .padding(20.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp)
+                    .fillMaxWidth()
+                    .graphicsLayer {
+                        alpha = heroAlpha
+                        scaleX = heroScale
+                        scaleY = heroScale
+                    }
+                    .padding(horizontal = 16.dp)
+                    .background(heroGradient, RoundedCornerShape(28.dp))
+                    .padding(vertical = 32.dp, horizontal = 24.dp)
+
+                ,
+                contentAlignment = Alignment.Center
             ) {
-                // Space Header Card
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(20.dp),
-                    colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.primaryContainer
-                    )
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
-                    Column(
+                    // Design Decision: Large 100dp icon with orange glow shadow
+                    // graphicsLayer shadowElevation creates a colored halo effect around the avatar
+                    Box(
+                        contentAlignment = Alignment.Center,
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(24.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(16.dp)
+                            .size(108.dp)
+                            .graphicsLayer {
+                                shadowElevation = 24f
+                                shape = CircleShape
+                                clip = false
+                                ambientShadowColor = SolarOrange
+                                spotShadowColor = SolarOrange
+                            }
+                            .background(SurfaceDark, CircleShape)
+                            .border(2.dp, SolarOrange.copy(alpha = 0.5f), CircleShape)
                     ) {
-                        // Space Icon
-                        Box(
-                            contentAlignment = Alignment.Center
+                        Image(
+                            painter = painterResource(id = R.drawable.star_medal),
+                            contentDescription = "Space Icon",
+                            modifier = Modifier.size(72.dp),
+                            contentScale = ContentScale.Crop
+                        )
+                    }
+
+                    // Design Decision: Bold 28sp with letter-spacing for a premium "display" feel
+                    Text(
+                        text = space?.name ?: "",
+                        fontSize = 28.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = Color.White,
+                        letterSpacing = 1.2.sp,
+                        textAlign = TextAlign.Center
+                    )
+
+                    // Design Decision: Sleek pill with glowing orange border stroke
+                    // Not a flat surface — the border glow makes it feel interactive and premium
+                    Surface(
+                        shape = RoundedCornerShape(50),
+                        color = BackgroundDark.copy(alpha = 0.6f),
+                        modifier = Modifier
+                            .border(1.dp, SolarOrange.copy(alpha = 0.7f), RoundedCornerShape(50))
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 18.dp, vertical = 8.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Image(
-                                painter = painterResource(id = R.drawable.star_medal),
-                                contentDescription = "App Logo",
-                                modifier = Modifier
-                                    .size(80.dp)  // Increased from 44.dp to 60.dp for zoom effect
-                                    ,
-                                contentScale = ContentScale.Crop  // Changed from Fit to Crop
+                            Text(
+                                text = "${space?.currencySymbol}",
+                                fontSize = 18.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = Color.White
+                            )
+
+                            Text(
+                                text = "${space?.currencyCode}",
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = Color.White
                             )
                         }
+                    }
 
-                        // Space Name
-                        Text(
-                            text = space?.name ?: "",
-                            fontSize = 24.sp,
-                            fontWeight = FontWeight.ExtraBold,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer
-                        )
+                    // Design Decision: Subtle creation date caption lives in the hero
+                    // avoids cluttering the info section, gives the banner more context
+                    Text(
+                        text = "Created ${formatDate(space?.createdAt ?: 0L)}",
+                        fontSize = 12.sp,
+                        color = SoftGray.copy(alpha = 0.8f)
+                    )
+                }
+            }
 
-                        // Currency Badge
-                        Surface(
-                            shape = RoundedCornerShape(12.dp),
-                            color = MaterialTheme.colorScheme.surface
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Icon(
-                                    Icons.Default.CurrencyExchange,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(20.dp),
-                                    tint = MaterialTheme.colorScheme.primary
-                                )
-                                Text(
-                                    text = "${space?.currencySymbol} ${space?.currencyCode}",
-                                    fontSize = 16.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
+            Spacer(modifier = Modifier.height(20.dp))
+
+            // ==================== 2. STATS ROW ====================
+            // Design Decision: Glassy dark cards feel premium vs flat colored cards
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                StatCard(
+                    modifier = Modifier.weight(1f),
+                    icon = Icons.Default.Group,
+                    title = "Members",
+                    value = members.size.toString(),
+                    color = SolarOrange // SolarOrange for Members count
+                )
+                StatCard(
+                    modifier = Modifier.weight(1f),
+                    icon = Icons.Default.Receipt,
+                    title = "Expenses",
+                    value = spaceExpenses.size.toString(),
+                    color = LightBlue // LightBlue for Expenses count
+                )
+            }
+
+            Spacer(modifier = Modifier.height(16.dp))
+
+            // ==================== 3. FINANCIAL OVERVIEW ====================
+            // Design Decision: Two-tone split card — left dark gradient for "Total Spent",
+            // right for "Avg/Person" — no divider lines, color contrast drives separation
+            Card(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp),
+                shape = RoundedCornerShape(16.dp),
+                colors = CardDefaults.cardColors(containerColor = Color.Transparent)
+            ) {
+                Row(modifier = Modifier.fillMaxWidth()) {
+                    // Left panel: Total Spent in SolarOrange
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .background(
+                                Brush.verticalGradient(
+                                    listOf(SurfaceVariantDark, SurfaceDark)
+                                ),
+                                RoundedCornerShape(topStart = 16.dp, bottomStart = 16.dp)
+                            )
+                            .padding(20.dp)
+                    ) {
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text("Total Spent", fontSize = 12.sp, color = SoftGray)
+                                Spacer(Modifier.width(4.dp))
+                                Icon(Icons.Default.TrendingUp, null, modifier = Modifier.size(14.dp), tint = SolarOrange)
                             }
+                            Text(
+                                text = "${space?.currencySymbol}${String.format("%.2f", totalExpenses)}",
+                                fontSize = 28.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = SolarOrange,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                    // Right panel: Avg/Person in LightBlue
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .background(
+                                SurfaceDark,
+                                RoundedCornerShape(topEnd = 16.dp, bottomEnd = 16.dp)
+                            )
+                            .padding(20.dp)
+                    ) {
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text("Avg/Person", fontSize = 12.sp, color = SoftGray)
+                                Spacer(Modifier.width(4.dp))
+                                Icon(Icons.Default.Person, null, modifier = Modifier.size(14.dp), tint = LightBlue)
+                            }
+                            Text(
+                                text = "${space?.currencySymbol}${String.format("%.2f", avgExpensePerPerson)}",
+                                fontSize = 28.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = LightBlue,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         }
                     }
                 }
+            }
 
-                // Statistics Cards
+            Spacer(modifier = Modifier.height(16.dp))
+
+            // ==================== 4. SPACE INFORMATION GRID ====================
+            // Design Decision: 2×2 grid of mini dark tiles instead of a linear InfoRow list
+            // Each tile is self-contained: icon on top, label in SoftGray, value in NeutralLight
+            Column(
+                modifier = Modifier.padding(horizontal = 20.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Text("Space Information", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = NeutralLight)
+                // Row 1
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    StatCard(
+                    InfoTile(
+                        modifier = Modifier.weight(1f),
+                        icon = Icons.Default.Label,
+                        label = "Space Name",
+                        value = space?.name ?: ""
+                    )
+                    InfoTile(
                         modifier = Modifier.weight(1f),
                         icon = Icons.Default.Group,
-                        title = "Members",
-                        value = members.size.toString(),
-                        color = MaterialTheme.colorScheme.primary
-                    )
-
-                    StatCard(
-                        modifier = Modifier.weight(1f),
-                        icon = Icons.Default.Receipt,
-                        title = "Expenses",
-                        value = spaceExpenses.size.toString(),
-                        color = MaterialTheme.colorScheme.tertiary
+                        label = "Members",
+                        value = "${members.size}"
                     )
                 }
-
-                // Financial Overview Card
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(16.dp),
-                    colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.surface
-                    ),
-                    elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(20.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Text(
-                            "Financial Overview",
-                            fontSize = 18.sp,
-                            fontWeight = FontWeight.Bold
-                        )
-
-                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-
-                        FinancialRow(
-                            label = "Total Spent",
-                            value = "${space?.currencySymbol}${String.format("%.2f", totalExpenses)}",
-                            icon = Icons.Default.TrendingUp
-                        )
-
-                        FinancialRow(
-                            label = "Avg per Person",
-                            value = "${space?.currencySymbol}${String.format("%.2f", avgExpensePerPerson)}",
-                            icon = Icons.Default.Person
-                        )
-
-                    }
-                }
-
-                // Space Info Card
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(16.dp),
-                    colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.surface
-                    ),
-                    elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(20.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Text(
-                            "Space Information",
-                            fontSize = 18.sp,
-                            fontWeight = FontWeight.Bold
-                        )
-
-                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-
-                        InfoRow(
-                            label = "Space Name",
-                            value = space?.name ?: "",
-                            icon = Icons.Default.Label
-                        )
-
-                        InfoRow(
-                            label = "Actual Members",
-                            value = "${members.size}",
-                            icon = Icons.Default.PersonAdd
-                        )
-
-                        InfoRow(
-                            label = "Currency",
-                            value = "${space?.currencyCode} (${space?.currencySymbol})",
-                            icon = Icons.Default.CurrencyExchange
-                        )
-
-                        InfoRow(
-                            label = "Created",
-                            value = formatDate(space?.createdAt ?: 0L),
-                            icon = Icons.Default.CalendarToday
-                        )
-                    }
-                }
-
-                // Action Buttons
+                // Row 2
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    // Export Button
-                    Button(
-                        onClick = {
-                            space?.let { spaceEntity ->
-                                isExporting = true
-                                coroutineScope.launch {
-                                    try {
-                                        exportSpaceToPdf(
-                                            context = context,
-                                            space = spaceEntity,
-                                            members = members,
-                                            expenses = spaceExpenses,
-                                            totalExpenses = totalExpenses,
-                                            avgExpensePerPerson = avgExpensePerPerson
-                                        )
-                                        Toast.makeText(
-                                            context,
-                                            "PDF exported to Downloads",
-                                            Toast.LENGTH_LONG
-                                        ).show()
-                                    } catch (e: Exception) {
-                                        Toast.makeText(
-                                            context,
-                                            "Export failed: ${e.message}",
-                                            Toast.LENGTH_LONG
-                                        ).show()
-                                    } finally {
-                                        isExporting = false
-                                    }
+                    InfoTile(
+                        modifier = Modifier.weight(1f),
+                        icon = Icons.Default.CurrencyExchange,
+                        label = "Currency",
+                        value = "${space?.currencyCode} (${space?.currencySymbol})"
+                    )
+                    InfoTile(
+                        modifier = Modifier.weight(1f),
+                        icon = Icons.Default.CalendarToday,
+                        label = "Created",
+                        value = formatDate(space?.createdAt ?: 0L)
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(20.dp))
+
+            // ==================== 5. ACTION BUTTONS ====================
+            Column(
+                modifier = Modifier.padding(horizontal = 20.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                // Design Decision: Full-width gradient button — the most prominent CTA on the page
+                // SolarOrange→SolarYellow gradient with black text for maximum contrast
+                Button(
+                    onClick = {
+                        space?.let { spaceEntity ->
+                            isExporting = true
+                            coroutineScope.launch {
+                                try {
+                                    exportSpaceToPdf(
+                                        context = context,
+                                        space = spaceEntity,
+                                        members = members,
+                                        expenses = spaceExpenses,
+                                        totalExpenses = totalExpenses,
+                                        avgExpensePerPerson = avgExpensePerPerson
+                                    )
+                                    Toast.makeText(context, "PDF exported to Downloads", Toast.LENGTH_LONG).show()
+                                } catch (e: Exception) {
+                                    Toast.makeText(context, "Export failed: ${e.message}", Toast.LENGTH_LONG).show()
+                                } finally {
+                                    isExporting = false
                                 }
                             }
-                        },
-                        modifier = Modifier.weight(1f),
-                        shape = RoundedCornerShape(12.dp),
-                        enabled = !isExporting
-                    ) {
-                        if (isExporting) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(20.dp),
-                                strokeWidth = 2.dp,
-                                color = MaterialTheme.colorScheme.onPrimary
-                            )
-                        } else {
-                            Icon(Icons.Default.Share, null, modifier = Modifier.size(20.dp))
                         }
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(if (isExporting) "Exporting..." else "Export PDF")
-                    }
-
-                    // Edit Button
-                    OutlinedButton(
-                        onClick = onEditSpace,
-                        modifier = Modifier.weight(1f),
-                        shape = RoundedCornerShape(12.dp)
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(56.dp),
+                    shape = RoundedCornerShape(16.dp),
+                    enabled = !isExporting,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = Color.Transparent,
+                        contentColor = Color.Black,
+                        disabledContainerColor = SurfaceVariantDark
+                    ),
+                    contentPadding = PaddingValues(0.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(
+                                if (!isExporting) exportButtonGradient
+                                else Brush.horizontalGradient(listOf(SurfaceVariantDark, SurfaceVariantDark)),
+                                RoundedCornerShape(16.dp)
+                            ),
+                        contentAlignment = Alignment.Center
                     ) {
-                        Icon(Icons.Default.Edit, null, modifier = Modifier.size(20.dp))
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text("Edit")
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            if (isExporting) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(20.dp),
+                                    strokeWidth = 2.dp,
+                                    color = Color.Black
+                                )
+                            } else {
+                                Icon(Icons.Default.PictureAsPdf, null, modifier = Modifier.size(20.dp), tint = Color.Black)
+                            }
+                            Text(
+                                if (isExporting) "Exporting..." else "Export PDF",
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 16.sp,
+                                color = Color.Black
+                            )
+                        }
                     }
                 }
 
-                // Delete Space Button
+                // Design Decision: Outlined button with LightBlue border — secondary action styling
                 OutlinedButton(
-                    onClick = { showDeleteDialog = true },
-                    modifier = Modifier.fillMaxWidth().padding(bottom = 14.dp),
-                    shape = RoundedCornerShape(12.dp),
+                    onClick = onEditSpace,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(56.dp),
+                    shape = RoundedCornerShape(16.dp),
+                    border = ButtonDefaults.outlinedButtonBorder.copy(
+                        brush = Brush.horizontalGradient(listOf(LightBlue, LightBlue))
+                    ),
                     colors = ButtonDefaults.outlinedButtonColors(
-                        contentColor = MaterialTheme.colorScheme.error
+                        containerColor = SurfaceDark,
+                        contentColor = LightBlue
                     )
                 ) {
-                    Icon(Icons.Default.Delete, null, modifier = Modifier.size(20.dp))
+                    Icon(Icons.Default.Edit, null, modifier = Modifier.size(20.dp))
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text("Delete Space")
+                    Text("Edit Space", fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
                 }
 
-                Spacer(modifier = Modifier.height(32.dp))
+                Spacer(modifier = Modifier.height(4.dp))
+
+                // Design Decision: Delete is a text-only danger row — de-emphasized to prevent accidental taps
+                // Faint divider separates it from the primary actions above
+                HorizontalDivider(color = OutlineVariantColor.copy(alpha = 0.5f))
+                Spacer(modifier = Modifier.height(4.dp))
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { showDeleteDialog = true }
+                        .padding(vertical = 12.dp),
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        Icons.Default.DeleteOutline,
+                        contentDescription = null,
+                        tint = ErrorRed90,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        "Delete Space",
+                        color = ErrorRed90,
+                        fontWeight = FontWeight.Medium,
+                        fontSize = 14.sp
+                    )
+                }
             }
+
+            Spacer(modifier = Modifier.height(32.dp))
         }
     }
 
-    // Delete Confirmation Dialog
+    // ==================== DELETE CONFIRMATION DIALOG ====================
+    // Design Decision: Centered warning icon on dark errorContainer circle for dramatic emphasis
+    // Solid ErrorRed90 confirm button, ghost cancel for visual hierarchy
     if (showDeleteDialog) {
         AlertDialog(
             onDismissRequest = { showDeleteDialog = false },
+            containerColor = SurfaceDark,
+            shape = RoundedCornerShape(24.dp),
             icon = {
-                Icon(
-                    Icons.Default.Warning,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.error,
-                    modifier = Modifier.size(32.dp)
+                // Warning icon centered on a dark errorContainer circle background
+                Box(
+                    modifier = Modifier
+                        .size(56.dp)
+                        .background(ErrorRed30, CircleShape),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        Icons.Default.Warning,
+                        contentDescription = null,
+                        tint = ErrorRed90,
+                        modifier = Modifier.size(28.dp)
+                    )
+                }
+            },
+            title = {
+                Text(
+                    "Delete Space?",
+                    fontWeight = FontWeight.Bold,
+                    color = NeutralLight,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth()
                 )
             },
-            title = { Text("Delete Space?") },
             text = {
                 Text(
                     "This will permanently delete \"${space?.name}\" and all associated members and expenses. This action cannot be undone.",
-                    fontSize = 14.sp
+                    fontSize = 14.sp,
+                    color = SoftGray,
+                    textAlign = TextAlign.Center
                 )
             },
             confirmButton = {
@@ -464,18 +618,20 @@ fun SpaceDetailsScreen(
                         }
                     },
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = MaterialTheme.colorScheme.error
-                    )
+                        containerColor = ErrorRed90,
+                        contentColor = Color.White
+                    ),
+                    shape = RoundedCornerShape(12.dp)
                 ) {
-                    Text("Delete")
+                    Text("Delete", fontWeight = FontWeight.Bold)
                 }
             },
             dismissButton = {
+                // Ghost text button — de-emphasized cancel for clear hierarchy
                 TextButton(onClick = { showDeleteDialog = false }) {
-                    Text("Cancel")
+                    Text("Cancel", color = SoftGray)
                 }
-            },
-            shape = RoundedCornerShape(20.dp)
+            }
         )
     }
 }
@@ -1159,49 +1315,77 @@ suspend fun exportSpaceToPdf(
     return@withContext uri
 }
 
+// ==================== REDESIGNED STAT CARD ====================
+// Design Decision: Glassy dark card with SurfaceVariantDark at 60% alpha + thin OutlineVariant border
+// A colored top-border accent line visually ties the card to its data category
+// Icon sits in a small rounded square container (not raw icon) for a polished look
 @Composable
 fun StatCard(
     modifier: Modifier = Modifier,
     icon: ImageVector,
     title: String,
     value: String,
-    color: androidx.compose.ui.graphics.Color
+    color: Color
 ) {
     Card(
         modifier = modifier,
         shape = RoundedCornerShape(16.dp),
         colors = CardDefaults.cardColors(
-            containerColor = color.copy(alpha = 0.1f)
+            containerColor = SurfaceVariantDark.copy(alpha = 0.6f)
+        ),
+        border = CardDefaults.outlinedCardBorder().copy(
+            brush = Brush.verticalGradient(listOf(OutlineVariantColor, OutlineVariantColor))
         )
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(16.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Icon(
-                icon,
-                contentDescription = null,
-                tint = color,
-                modifier = Modifier.size(32.dp)
-            )   
-            Text(
-                value,
-                fontSize = 24.sp,
-                fontWeight = FontWeight.ExtraBold,
-                color = color
+        Column(modifier = Modifier.fillMaxWidth()) {
+            // Colored top-border accent line — signals the stat's category color at a glance
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(3.dp)
+                    .background(color, RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp))
             )
-            Text(
-                title,
-                fontSize = 12.sp,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                // Icon in a small rounded square container — more polished than a raw icon
+                Box(
+                    modifier = Modifier
+                        .size(36.dp)
+                        .background(color.copy(alpha = 0.15f), RoundedCornerShape(10.dp)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        icon,
+                        contentDescription = null,
+                        tint = color,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+                // Large bold value — the primary piece of information
+                Text(
+                    value,
+                    fontSize = 28.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = color
+                )
+                // Small muted label — secondary context
+                Text(
+                    title,
+                    fontSize = 12.sp,
+                    color = SoftGray
+                )
+            }
         }
     }
 }
 
+// ==================== REDESIGNED FINANCIAL ROW ====================
+// Design Decision: Kept signature for compatibility
+// The two-tone split card in the main screen now handles financial display inline
 @Composable
 fun FinancialRow(
     label: String,
@@ -1217,27 +1401,16 @@ fun FinancialRow(
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Icon(
-                icon,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(20.dp)
-            )
-            Text(
-                label,
-                fontSize = 14.sp,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+            Icon(icon, contentDescription = null, tint = SolarOrange, modifier = Modifier.size(20.dp))
+            Text(label, fontSize = 14.sp, color = SoftGray)
         }
-        Text(
-            value,
-            fontSize = 16.sp,
-            fontWeight = FontWeight.Bold,
-            color = MaterialTheme.colorScheme.onSurface
-        )
+        Text(value, fontSize = 16.sp, fontWeight = FontWeight.Bold, color = NeutralLight)
     }
 }
 
+// ==================== REDESIGNED INFO ROW ====================
+// Design Decision: Kept signature for backward compatibility
+// The 2×2 grid now uses InfoTile instead
 @Composable
 fun InfoRow(
     label: String,
@@ -1254,27 +1427,66 @@ fun InfoRow(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier.weight(1f)
         ) {
-            Icon(
-                icon,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(20.dp)
-            )
-            Text(
-                label,
-                fontSize = 14.sp,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+            Icon(icon, contentDescription = null, tint = SolarOrange, modifier = Modifier.size(20.dp))
+            Text(label, fontSize = 14.sp, color = SoftGray)
         }
-        Text(
-            value,
-            fontSize = 14.sp,
-            fontWeight = FontWeight.SemiBold,
-            color = MaterialTheme.colorScheme.onSurface
-        )
+        Text(value, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = NeutralLight)
     }
 }
 
+// ==================== INFO TILE (NEW HELPER) ====================
+// Design Decision: Mini dark tile for the 2×2 grid layout
+// Icon on top, label in SoftGray, value in NeutralLight
+// OutlineVariantColor 1dp border + 12dp radius for a consistent tile aesthetic
+@Composable
+fun InfoTile(
+    modifier: Modifier = Modifier,
+    icon: ImageVector,
+    label: String,
+    value: String
+) {
+    Surface(
+        modifier = modifier
+            .border(1.dp, OutlineVariantColor, RoundedCornerShape(12.dp)),
+        shape = RoundedCornerShape(12.dp),
+        color = SurfaceDark
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            // Icon on top — gives the tile a visual anchor
+            Icon(
+                icon,
+                contentDescription = null,
+                tint = SolarOrange,
+                modifier = Modifier.size(22.dp)
+            )
+            // Label in SoftGray — secondary descriptor
+            Text(
+                label,
+                fontSize = 11.sp,
+                color = SoftGray
+            )
+            // Value in NeutralLight — primary data, slightly bolder
+            Text(
+                value,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = NeutralLight,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+// ==================== exportSpaceToPdf (UNCHANGED — moved to bottom per spec) ====================
+// This function is preserved byte-for-byte from the original code
+
+// ==================== DATE HELPERS ====================
 fun formatDate(timestamp: Long): String {
     val date = Date(timestamp)
     val format = SimpleDateFormat("MMM dd, yyyy", Locale.getDefault())

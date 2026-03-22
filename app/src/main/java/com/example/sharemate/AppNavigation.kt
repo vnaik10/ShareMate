@@ -1,11 +1,15 @@
 // AppNavigation.kt
 import android.widget.Toast
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Receipt
-import androidx.compose.material.icons.filled.Workspaces
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -13,25 +17,55 @@ import androidx.navigation.NavType
 import androidx.navigation.compose.*
 import androidx.navigation.navArgument
 import com.example.sharemate.data.currency.api.CurrencyViewModel
+import com.example.sharemate.data.viewmodel.AuthViewModel
 import com.example.sharemate.data.viewmodel.ExpenseViewModel
 import com.example.sharemate.screens.AddMembersScreen
 import com.example.sharemate.screens.SettlementScreen
+import com.example.sharemate.screens.SignUpScreen
 import com.example.sharemate.screens.SpaceDetailsScreen
-
 import com.example.sharemate.screens.SpaceListScreen
+import com.example.sharemate.screens.UsernameSetupScreen
 import androidx.compose.material.icons.filled.*
-
+import com.example.sharemate.screens.MemberDetailScreen
+import com.example.sharemate.ui.theme.BackgroundDark
 
 @Suppress("UNUSED_PARAMETER")
 @Composable
-fun AppNavigation(viewModel: ExpenseViewModel) {
+fun AppNavigation(
+    viewModel: ExpenseViewModel,
+    authViewModel: AuthViewModel,
+    importUri: android.net.Uri? = null
+) {
     val currencyViewModel: CurrencyViewModel = viewModel()
     val navController = rememberNavController()
     val navBackStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = navBackStackEntry?.destination?.route ?: ""
     val currentSpaceId = viewModel.currentSpaceId.collectAsState().value
-    val currentSpaceName = viewModel.currentSpaceName.collectAsState().value  // ✅ Add .value
+    val currentSpaceName = viewModel.currentSpaceName.collectAsState().value
     val context = LocalContext.current
+
+    // --- Auth state for determining start destination ---
+    val isSignedIn by authViewModel.isSignedIn.collectAsState()
+    val hasUsername by authViewModel.hasUsername.collectAsState()
+    val isAuthLoading by authViewModel.isLoading.collectAsState()
+
+    // Show loading while checking auth state
+    if (isAuthLoading) {
+        Box(
+            modifier = Modifier.fillMaxSize().background(BackgroundDark),
+            contentAlignment = Alignment.Center
+        ) {
+            CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
+        }
+        return
+    }
+
+    // Determine start destination based on auth state
+    val startDestination = when {
+        !isSignedIn -> "signup"
+        !hasUsername -> "username_setup"
+        else -> "space_list"
+    }
 
     Scaffold(
         bottomBar = {
@@ -54,7 +88,7 @@ fun AppNavigation(viewModel: ExpenseViewModel) {
                                     is BottomNavItem.Spaces -> {
                                         if (currentSpaceId != null && currentSpaceId > 0L) {
                                             navController.navigate("home/$currentSpaceId/$currentSpaceName") {
-                                                popUpTo(navController.graph.startDestinationId) { saveState = true }
+                                                popUpTo("space_list") { saveState = true }
                                                 launchSingleTop = true
                                                 restoreState = true
                                             }
@@ -66,7 +100,7 @@ fun AppNavigation(viewModel: ExpenseViewModel) {
                                     is BottomNavItem.Settlement -> {
                                         if (currentSpaceId != null && currentSpaceId > 0L) {
                                             navController.navigate("settlement/$currentSpaceId") {
-                                                popUpTo(navController.graph.startDestinationId) { saveState = true }
+                                                popUpTo("space_list") { saveState = true }
                                                 launchSingleTop = true
                                                 restoreState = true
                                             }
@@ -78,7 +112,7 @@ fun AppNavigation(viewModel: ExpenseViewModel) {
                                     is BottomNavItem.Details -> {
                                         if (currentSpaceId != null && currentSpaceId > 0L) {
                                             navController.navigate("details/$currentSpaceId") {
-                                                popUpTo(navController.graph.startDestinationId) { saveState = true }
+                                                popUpTo("space_list") { saveState = true }
                                                 launchSingleTop = true
                                                 restoreState = true
                                             }
@@ -96,10 +130,37 @@ fun AppNavigation(viewModel: ExpenseViewModel) {
             }
         }
     ) { _ ->
-        NavHost(navController = navController, startDestination = "space_list") {
+        NavHost(navController = navController, startDestination = startDestination) {
+            // ==================== SIGNUP ROUTE ====================
+            composable("signup") {
+                SignUpScreen(
+                    authViewModel = authViewModel,
+                    onSignInSuccess = {
+                        // After sign-in, check if user has username
+                        val destination = if (authViewModel.hasUsername.value) "space_list" else "username_setup"
+                        navController.navigate(destination) {
+                            popUpTo("signup") { inclusive = true }
+                        }
+                    }
+                )
+            }
+
+            // ==================== USERNAME SETUP ROUTE ====================
+            composable("username_setup") {
+                UsernameSetupScreen(
+                    authViewModel = authViewModel,
+                    onUsernameSet = {
+                        navController.navigate("space_list") {
+                            popUpTo("username_setup") { inclusive = true }
+                        }
+                    }
+                )
+            }
+
             composable("space_list") {
                 SpaceListScreen(
                     viewModel = viewModel,
+                    importUri = importUri,
                     onSpaceClick = { spaceId, spaceName ->
                         viewModel.setCurrentSpace(spaceId)
                         navController.navigate("home/$spaceId/$spaceName")
@@ -113,9 +174,7 @@ fun AppNavigation(viewModel: ExpenseViewModel) {
                     viewModel = viewModel,
                     currencyViewModel = currencyViewModel,
                     onNext = { spaceId, spaceName, numberOfPeople ->
-                        navController.navigate("add_members/$spaceId/$spaceName/$numberOfPeople") {
-                            popUpTo("create_space") { inclusive = true }
-                        }
+                        navController.navigate("add_members/$spaceId/$spaceName/$numberOfPeople")
                     },
                     onBackClick = { navController.navigateUp() }
                 )
@@ -213,6 +272,21 @@ fun AppNavigation(viewModel: ExpenseViewModel) {
                     viewModel = viewModel,
                     spaceId = spaceId,
                     onBackClick = { navController.navigateUp() }
+                )
+            }
+
+            // ✅ Edit Space Route
+            composable(
+                route = "edit_space/{spaceId}",
+                arguments = listOf(navArgument("spaceId") { type = NavType.LongType })
+            ) { backStackEntry ->
+                val spaceId = backStackEntry.arguments?.getLong("spaceId") ?: 0L
+                CreateSpaceScreen(
+                    viewModel = viewModel,
+                    currencyViewModel = currencyViewModel,
+                    onNext = { _, _, _ -> }, // Not used in edit mode
+                    onBackClick = { navController.navigateUp() },
+                    spaceId = spaceId
                 )
             }
         }

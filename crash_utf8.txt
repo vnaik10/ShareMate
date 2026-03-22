@@ -1,0 +1,33 @@
+﻿--------- beginning of crash
+03-20 11:41:43.905  8445  8445 E AndroidRuntime: FATAL EXCEPTION: main
+03-20 11:41:43.905  8445  8445 E AndroidRuntime: Process: com.example.sharemate, PID: 8445
+03-20 11:41:43.905  8445  8445 E AndroidRuntime: java.lang.RuntimeException: Could not deserialize object. Class com.example.sharemate.data.entity.SpaceEntity does not define a no-argument constructor. If you are using ProGuard, make sure these constructors are not stripped
+03-20 11:41:43.905  8445  8445 E AndroidRuntime: 	at com.google.firebase.firestore.util.CustomClassMapper.deserializeError(CustomClassMapper.java:579)
+03-20 11:41:43.905  8445  8445 E AndroidRuntime: 	at com.google.firebase.firestore.util.CustomClassMapper.access$200(CustomClassMapper.java:58)
+03-20 11:41:43.905  8445  8445 E AndroidRuntime: 	at com.google.firebase.firestore.util.CustomClassMapper$BeanMapper.deserialize(CustomClassMapper.java:773)
+03-20 11:41:43.905  8445  8445 E AndroidRuntime: 	at com.google.firebase.firestore.util.CustomClassMapper$BeanMapper.deserialize(CustomClassMapper.java:765)
+03-20 11:41:43.905  8445  8445 E AndroidRuntime: 	at com.google.firebase.firestore.util.CustomClassMapper.convertBean(CustomClassMapper.java:558)
+03-20 11:41:43.905  8445  8445 E AndroidRuntime: 	at com.google.firebase.firestore.util.CustomClassMapper.deserializeToClass(CustomClassMapper.java:259)
+03-20 11:41:43.905  8445  8445 E AndroidRuntime: 	at com.google.firebase.firestore.util.CustomClassMapper.convertToCustomClass(CustomClassMapper.java:104)
+03-20 11:41:43.905  8445  8445 E AndroidRuntime: 	at com.google.firebase.firestore.DocumentSnapshot.toObject(DocumentSnapshot.java:183)
+03-20 11:41:43.905  8445  8445 E AndroidRuntime: 	at com.google.firebase.firestore.QueryDocumentSnapshot.toObject(QueryDocumentSnapshot.java:116)
+03-20 11:41:43.905  8445  8445 E AndroidRuntime: 	at com.google.firebase.firestore.DocumentSnapshot.toObject(DocumentSnapshot.java:161)
+03-20 11:41:43.905  8445  8445 E AndroidRuntime: 	at com.google.firebase.firestore.QueryDocumentSnapshot.toObject(QueryDocumentSnapshot.java:97)
+03-20 11:41:43.905  8445  8445 E AndroidRuntime: 	at com.example.sharemate.data.repo.ExpenseRepository$getAllSpaces$1.invokeSuspend$lambda$1(ExpenseRepository.kt:24)
+03-20 11:41:43.905  8445  8445 E AndroidRuntime: 	at com.example.sharemate.data.repo.ExpenseRepository$getAllSpaces$1.$r8$lambda$mI_3GWW-ctaRhT97ZjpweVhUyIo(Unknown Source:0)
+03-20 11:41:43.905  8445  8445 E AndroidRuntime: 	at com.example.sharemate.data.repo.ExpenseRepository$getAllSpaces$1$$ExternalSyntheticLambda0.onEvent(D8$$SyntheticClass:0)
+03-20 11:41:43.905  8445  8445 E AndroidRuntime: 	at com.google.firebase.firestore.Query.lambda$addSnapshotListenerInternal$3$com-google-firebase-firestore-Query(Query.java:1176)
+03-20 11:41:43.905  8445  8445 E AndroidRuntime: 	at com.google.firebase.firestore.Query$$ExternalSyntheticLambda0.onEvent(D8$$SyntheticClass:0)
+03-20 11:41:43.905  8445  8445 E AndroidRuntime: 	at com.google.firebase.firestore.core.AsyncEventListener.lambda$onEvent$0$com-google-firebase-firestore-core-AsyncEventListener(AsyncEventListener.java:42)
+03-20 11:41:43.905  8445  8445 E AndroidRuntime: 	at com.google.firebase.firestore.core.AsyncEventListener$$ExternalSyntheticLambda0.run(D8$$SyntheticClass:0)
+03-20 11:41:43.905  8445  8445 E AndroidRuntime: 	at android.os.Handler.handleCallback(Handler.java:938)
+03-20 11:41:43.905  8445  8445 E AndroidRuntime: 	at android.os.Handler.dispatchMessage(Handler.java:99)
+03-20 11:41:43.905  8445  8445 E AndroidRuntime: 	at android.os.Looper.loopOnce(Looper.java:201)
+03-20 11:41:43.905  8445  8445 E AndroidRuntime: 	at android.os.Looper.loop(Looper.java:288)
+03-20 11:41:43.905  8445  8445 E AndroidRuntime: 	at android.app.ActivityThread.main(ActivityThread.java:7870)
+03-20 11:41:43.905  8445  8445 E AndroidRuntime: 	at java.lang.reflect.Method.invoke(Native Method)
+03-20 11:41:43.905  8445  8445 E AndroidRuntime: 	at com.android.internal.os.RuntimeInit$MethodAndArgsCaller.run(RuntimeInit.java:548)
+03-20 11:41:43.905  8445  8445 E AndroidRuntime: 	at com.android.internal.os.ZygoteInit.main(ZygoteInit.java:1003)
+--------- beginning of main
+03-20 11:41:44.033   455   455 E ClientCache: failed to get buffer, invalid process token
+03-20 11:41:44.316   455   455 E BpTransactionCompletedListener: Failed to transact (-32)

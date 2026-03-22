@@ -57,6 +57,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.sharemate.data.viewmodel.ExpenseViewModel
+import kotlinx.coroutines.launch
 
 // ui/screens/AddMembersScreen.kt
 @OptIn(ExperimentalMaterial3Api::class)
@@ -69,21 +70,35 @@ fun AddMembersScreen(
     onFinish: (Long) -> Unit,
     onBackClick: () -> Unit
 ) {
-    var memberNames by remember { mutableStateOf(List(numberOfPeople) { "" }) }
+    var memberNames by remember { mutableStateOf(List(numberOfPeople) { index -> if (index == 0) "Vikas(you)" else "" }) }
     var showErrors by remember { mutableStateOf(false) }
+    val coroutineScope = rememberCoroutineScope()
+
+    val handleBack = {
+        coroutineScope.launch {
+            val spaceToDelete = viewModel.getSpaceById(spaceId)
+            if (spaceToDelete != null) {
+                viewModel.deleteSpace(spaceToDelete)
+            }
+            onBackClick()
+        }
+    }
+
+    androidx.activity.compose.BackHandler(onBack = { handleBack() })
 
     Scaffold(
         topBar = {
             TopAppBar(
                 title = { Text("Add Members", fontWeight = FontWeight.Bold) },
                 navigationIcon = {
-                    IconButton(onClick = onBackClick) {
+                    IconButton(onClick = { handleBack() }) {
                         Icon(Icons.Default.ArrowBack, "Back")
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.primaryContainer,
-                    titleContentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                    containerColor = MaterialTheme.colorScheme.surface,
+                    titleContentColor = MaterialTheme.colorScheme.onSurface,
+                    navigationIconContentColor = MaterialTheme.colorScheme.onSurface
                 )
             )
         }

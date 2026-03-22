@@ -1,0 +1,47 @@
+{
+  "project_info": {
+    "project_number": "923062726398",
+    "project_id": "share-mate78",
+    "storage_bucket": "share-mate78.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:923062726398:android:75e63bf98daa638b1fbfaf",
+        "android_client_info": {
+          "package_name": "com.example.sharemate"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "923062726398-hkqmddg4a13onfabb1b26coco4oci6tb.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.example.sharemate",
+            "certificate_hash": "40abb134d6cf3be4c36fa424b65e646d6ee24ea5"
+          }
+        },
+        {
+          "client_id": "923062726398-branenpl0bksvh9h2n611mi4a9fsdcf7.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyAZWvygbFyHRI0DRUle6X_Yo-MDX6mCmZM"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "923062726398-branenpl0bksvh9h2n611mi4a9fsdcf7.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

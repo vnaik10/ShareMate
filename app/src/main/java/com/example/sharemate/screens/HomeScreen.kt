@@ -59,7 +59,8 @@ fun HomeScreen(
     }
 
 
-    val allExpenses by viewModel.allExpenses.collectAsStateWithLifecycle(initialValue = emptyList())
+    val allExpenses by viewModel.getExpensesForSpace(spaceId)
+        .collectAsStateWithLifecycle(initialValue = emptyList())
 
     var showAddMemberDialog by remember { mutableStateOf(false) }
     var showDeleteDialog by remember { mutableStateOf<MemberEntity?>(null) }
@@ -305,9 +306,9 @@ fun EnhancedTopBar(
                         Column(modifier = Modifier.padding(vertical = 4.dp)) {
                             Text(
                                 text = spaceName,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 24.sp,
-                                color = MaterialTheme.colorScheme.onSurface
+                                fontWeight = FontWeight.ExtraBold, // Increased weight
+                                fontSize = 26.sp, // Increased size
+                                color = MaterialTheme.colorScheme.onSurface // Explicit color
                             )
                             if (memberCount > 0) {
                                 Row(
@@ -318,12 +319,13 @@ fun EnhancedTopBar(
                                         Icons.Default.People,
                                         contentDescription = null,
                                         modifier = Modifier.size(14.dp),
-                                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                        tint = MaterialTheme.colorScheme.primary // Use primary color for icon
                                     )
                                     Text(
                                         text = "$memberCount member${if (memberCount != 1) "s" else ""}",
                                         fontSize = 13.sp,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        fontWeight = FontWeight.Medium
                                     )
                                 }
                             }
@@ -331,13 +333,7 @@ fun EnhancedTopBar(
                     }
                 },
                 navigationIcon = {
-                    IconButton(onClick = onBackClick) {
-                        Icon(
-                            Icons.Default.ArrowBack,
-                            contentDescription = "Back",
-                            tint = MaterialTheme.colorScheme.onSurface
-                        )
-                    }
+                    // Removed back button to ensure back navigation goes to Space List screen
                 },
                 actions = {
                     AnimatedVisibility(
@@ -351,7 +347,8 @@ fun EnhancedTopBar(
                                     Icon(
                                         Icons.Default.Search,
                                         contentDescription = "Search",
-                                        tint = MaterialTheme.colorScheme.onSurface
+                                        tint = MaterialTheme.colorScheme.onSurface, // Explicit color
+                                        modifier = Modifier.size(28.dp)
                                     )
                                 }
                             }
@@ -359,14 +356,18 @@ fun EnhancedTopBar(
                                 Icon(
                                     Icons.Default.Sort,
                                     contentDescription = "Sort",
-                                    tint = MaterialTheme.colorScheme.onSurface
+                                    tint = MaterialTheme.colorScheme.onSurface, // Explicit color
+                                    modifier = Modifier.size(28.dp)
                                 )
                             }
                         }
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.surface
+                    containerColor = MaterialTheme.colorScheme.surface,
+                    titleContentColor = MaterialTheme.colorScheme.onSurface,
+                    actionIconContentColor = MaterialTheme.colorScheme.onSurface,
+                    navigationIconContentColor = MaterialTheme.colorScheme.onSurface
                 )
             )
 
@@ -501,17 +502,17 @@ fun CompactMemberCard(
     Surface(
         modifier = modifier
             .fillMaxWidth()
-            .height(80.dp)
-            .clip(RoundedCornerShape(12.dp))
+            .height(90.dp) // Increased height
+            .clip(RoundedCornerShape(16.dp)) // More rounded corners
     ) {
         // Background layer - ADD clickable edit button
         Row(
             modifier = Modifier
                 .fillMaxSize()
                 .background(MaterialTheme.colorScheme.tertiary)
-                .padding(end = 8.dp)
-                .clickable(enabled = offsetX < -30f) {  // ← ADD THIS
-                    onEdit()  // ← CALL onEdit here
+                .padding(end = 16.dp) // Increased padding
+                .clickable(enabled = offsetX < -30f) {
+                    onEdit()
                     offsetX = 0f
                 },
             horizontalArrangement = Arrangement.End,
@@ -529,7 +530,7 @@ fun CompactMemberCard(
                 )
                 Text(
                     "Edit",
-                    fontSize = 10.sp,
+                    fontSize = 12.sp,
                     color = MaterialTheme.colorScheme.onTertiary,
                     fontWeight = FontWeight.Bold
                 )
@@ -540,7 +541,7 @@ fun CompactMemberCard(
         Card(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(80.dp)
+                .height(90.dp) // Increased height
                 .offset { IntOffset(animatedOffset.roundToInt(), 0) }
                 .pointerInput(Unit) {
                     detectHorizontalDragGestures(
@@ -570,36 +571,56 @@ fun CompactMemberCard(
                     }
                 ),
             colors = CardDefaults.cardColors(
-                containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+                containerColor = MaterialTheme.colorScheme.surfaceVariant // Use surfaceVariant for better contrast
             ),
-            shape = RoundedCornerShape(12.dp)
+            border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f)), // Subtle border
+            shape = RoundedCornerShape(16.dp)
         ) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(80.dp)
-                    .padding(12.dp),
+                    .height(90.dp)
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(16.dp),
                     modifier = Modifier.weight(1f)
                 ) {
+                    // Avatar with Ring
                     Box(
-                        modifier = Modifier
-                            .size(56.dp)
-                            .clip(CircleShape)
-                            .background(MaterialTheme.colorScheme.primaryContainer),
                         contentAlignment = Alignment.Center
                     ) {
-                        Text(
-                            text = member.name.first().uppercase(),
-                            fontSize = 22.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer
+                        Box(
+                            modifier = Modifier
+                                .size(58.dp) // Ring size
+                                .clip(CircleShape)
+                                .background(MaterialTheme.colorScheme.primary)
                         )
+                        Box(
+                            modifier = Modifier
+                                .size(54.dp) // Avatar size
+                                .clip(CircleShape)
+                                .background(MaterialTheme.colorScheme.surfaceVariant), // Gap color
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(50.dp) // Inner avatar
+                                    .clip(CircleShape)
+                                    .background(MaterialTheme.colorScheme.primaryContainer),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = member.name.first().uppercase(),
+                                    fontSize = 20.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer
+                                )
+                            }
+                        }
                     }
 
                     Column(
@@ -607,51 +628,54 @@ fun CompactMemberCard(
                     ) {
                         Text(
                             text = member.name,
-                            fontSize = 16.sp,
-                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 18.sp, // Larger name
+                            fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onSurface
                         )
                         Row(
-                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Icon(
                                 Icons.Default.AccountBalanceWallet,
                                 contentDescription = null,
-                                modifier = Modifier.size(12.dp),
+                                modifier = Modifier.size(14.dp),
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                             Text(
                                 text = getBalanceStatus(balance),
-                                fontSize = 12.sp,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                fontSize = 13.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                fontWeight = FontWeight.Medium
                             )
                         }
                     }
                 }
 
+                // Balance Pill
                 Surface(
-                    shape = RoundedCornerShape(8.dp),
-                    color = getBalanceColor(balance).copy(alpha = 0.12f)
+                    shape = RoundedCornerShape(50), // Pill shape
+                    color = getBalanceColor(balance).copy(alpha = 0.15f),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, getBalanceColor(balance).copy(alpha = 0.3f))
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Icon(
                             imageVector = when {
                                 balance > 0 -> Icons.Default.ArrowUpward
                                 balance < 0 -> Icons.Default.ArrowDownward
-                                else -> Icons.Default.Remove
+                                else -> Icons.Default.CheckCircle // Changed icon for settled
                             },
                             contentDescription = null,
-                            modifier = Modifier.size(14.dp),
+                            modifier = Modifier.size(16.dp),
                             tint = getBalanceColor(balance)
                         )
                         Text(
-                            text = "${currentSpace?.currencySymbol}${String.format("%.0f", kotlin.math.abs(balance))}",
-                            fontSize = 16.sp,
+                            text = if (balance == 0.0) "Settled" else "${currentSpace?.currencySymbol}${String.format("%.0f", kotlin.math.abs(balance))}",
+                            fontSize = 15.sp,
                             fontWeight = FontWeight.Bold,
                             color = getBalanceColor(balance)
                         )

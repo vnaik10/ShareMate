@@ -3,7 +3,7 @@ plugins {
     alias(libs.plugins.kotlin.android)
     alias(libs.plugins.kotlin.compose)
     
-    id("com.google.devtools.ksp") version "2.0.21-1.0.27"
+    alias(libs.plugins.google.gms.google.services)
 }
 
 android {
@@ -53,6 +53,13 @@ dependencies {
     implementation(libs.androidx.material3)
     implementation(libs.material3)
     implementation(libs.androidx.ui.text)
+    implementation(libs.firebase.firestore)
+    implementation(libs.firebase.analytics)
+    implementation(libs.firebase.database)
+    implementation(libs.firebase.auth)
+implementation(libs.androidx.credentials)
+implementation(libs.androidx.credentials.play.services.auth)
+implementation(libs.googleid)
     testImplementation(libs.junit)
     androidTestImplementation(libs.androidx.junit)
     androidTestImplementation(libs.androidx.espresso.core)
@@ -63,11 +70,6 @@ dependencies {
 
     implementation(libs.androidx.navigation.compose)
     implementation (libs.androidx.material.icons.extended)
-
-    ksp(libs.androidx.room.compiler)
-    implementation(libs.androidx.room.runtime)
-    implementation(libs.androidx.room.ktx)
-
     implementation("androidx.compose.foundation:foundation:1.9.4")
 
     implementation("androidx.compose.material3:material3:1.3.0-beta04")

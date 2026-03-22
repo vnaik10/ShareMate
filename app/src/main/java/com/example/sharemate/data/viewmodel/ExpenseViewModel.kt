@@ -1,24 +1,42 @@
 // data/viewmodel/ExpenseViewModel.kt
 package com.example.sharemate.data.viewmodel
 
-import ExpenseRepository
+import com.example.sharemate.data.repo.ExpenseRepository
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.example.sharemate.data.entity.ExpenseEntity
 import com.example.sharemate.data.entity.MemberEntity
 import com.example.sharemate.data.entity.SpaceEntity
+import com.example.sharemate.data.model.SpaceDto
+import com.example.sharemate.util.ShareManager
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import com.google.firebase.auth.FirebaseAuth
 
 class ExpenseViewModel(
     private val repository: ExpenseRepository
 ) : ViewModel() {
+    private val auth = FirebaseAuth.getInstance()
+    private val _currentUserId = MutableStateFlow<String?>(auth.uid)
+
+    init {
+        auth.addAuthStateListener { firebaseAuth ->
+            _currentUserId.value = firebaseAuth.uid
+        }
+    }
+
     // ============= SPACES =============
-    val allSpaces: Flow<List<SpaceEntity>> = repository.getAllSpaces()
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val allSpaces: Flow<List<SpaceEntity>> = _currentUserId.flatMapLatest { uid ->
+        if (uid != null) repository.getAllSpaces(uid) else flowOf(emptyList())
+    }
 
     private val _currentSpaceId = MutableStateFlow<Long?>(null)
     val currentSpaceId: StateFlow<Long?> = _currentSpaceId.asStateFlow()
@@ -71,7 +89,8 @@ class ExpenseViewModel(
             name = name,
             numberOfPeople = numberOfPeople,
             currencyCode = currencyCode,
-            currencySymbol = currencySymbol
+            currencySymbol = currencySymbol,
+            userId = auth.uid ?: ""
         )
         val id = repository.insertSpace(space)
         setCurrentSpace(id)
@@ -110,6 +129,9 @@ class ExpenseViewModel(
     val allMembers: Flow<List<MemberEntity>> = repository.getAllMembers()
     val allExpenses: Flow<List<ExpenseEntity>> = repository.getAllExpenses()
 
+    fun getExpensesForSpace(spaceId: Long): Flow<List<ExpenseEntity>> =
+        repository.getExpensesBySpaceFlow(spaceId)
+
     fun addMember(name: String, spaceId: Long) = viewModelScope.launch {
         repository.insertMember(MemberEntity(name = name, spaceId = spaceId))
     }
@@ -131,19 +153,21 @@ class ExpenseViewModel(
         return repository.getMemberCountInSpace(spaceId)
     }
 
-    // ============= EXPENSES =============
+
     fun addExpense(
         description: String,
         amount: Double,
         paidById: Long,
-        paidForId: Long
+        paidForId: Long,
+        spaceId: Long
     ) = viewModelScope.launch {
         repository.insertExpense(
             ExpenseEntity(
                 description = description,
                 amount = amount,
                 paidById = paidById,
-                paidForId = paidForId
+                paidForId = paidForId,
+                spaceId = spaceId
             )
         )
     }
@@ -157,7 +181,8 @@ class ExpenseViewModel(
         description: String,
         amount: Double,
         paidById: Long,
-        paidForId: Long
+        paidForId: Long,
+        spaceId: Long
     ) = viewModelScope.launch {
         repository.updateExpense(
             ExpenseEntity(
@@ -166,6 +191,7 @@ class ExpenseViewModel(
                 amount = amount,
                 paidById = paidById,
                 paidForId = paidForId,
+                spaceId = spaceId,
                 createdAt = System.currentTimeMillis()
             )
         )
@@ -173,6 +199,62 @@ class ExpenseViewModel(
 
     fun getExpensesForMember(memberId: Long): Flow<List<ExpenseEntity>> =
         repository.getExpensesPaidByMember(memberId)
+
+    // Export/Import
+    fun exportSpace(context: android.content.Context, spaceId: Long) = viewModelScope.launch {
+        val space = repository.getSpaceById(spaceId) ?: return@launch
+        val members = repository.getMembersForSpaceList(spaceId)
+        val expenses = repository.getExpensesBySpace(spaceId)
+
+        val shareManager = ShareManager(context)
+        val file = shareManager.exportSpaceToJson(space, members, expenses)
+
+        val uri = androidx.core.content.FileProvider.getUriForFile(
+            context,
+            "${context.packageName}.provider",
+            file
+        )
+
+        val intent = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+            type = "application/json"
+            putExtra(android.content.Intent.EXTRA_STREAM, uri)
+            addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+
+        val chooser = android.content.Intent.createChooser(intent, "Share Space")
+        chooser.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+        context.startActivity(chooser)
+    }
+
+    fun inspectSpace(context: android.content.Context, uri: android.net.Uri, onResult: (SpaceDto?) -> Unit) = viewModelScope.launch {
+        val shareManager = ShareManager(context)
+        val spaceDto = shareManager.parseSpaceFromJson(uri)
+        onResult(spaceDto)
+    }
+
+    fun saveImportedSpace(spaceDto: SpaceDto, onComplete: (Long) -> Unit) = viewModelScope.launch {
+        val newSpaceId = addSpace(spaceDto.name, spaceDto.numberOfPeople, spaceDto.currencyCode, spaceDto.currencySymbol)
+
+        val newMembers = spaceDto.members.map { dto ->
+            MemberEntity(name = dto.name, spaceId = newSpaceId)
+        }
+        val newMemberIds = repository.insertMembers(newMembers)
+
+        val idMap = mutableMapOf<Long, Long>()
+        spaceDto.members.forEachIndexed { index, dto ->
+            idMap[dto.originalId] = newMemberIds[index]
+        }
+
+        spaceDto.expenses.forEach { dto ->
+            val paidById = idMap[dto.originalPaidById]
+            val paidForId = idMap[dto.originalPaidForId]
+
+            if (paidById != null && paidForId != null) {
+                addExpense(dto.description, dto.amount, paidById, paidForId, newSpaceId)
+            }
+        }
+        onComplete(newSpaceId)
+    }
 }
 
 class ExpenseViewModelFactory(
