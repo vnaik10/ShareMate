@@ -6,7 +6,9 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.example.sharemate.data.entity.ExpenseEntity
+import kotlinx.coroutines.flow.map
 import com.example.sharemate.data.entity.MemberEntity
+import com.example.sharemate.data.entity.PaymentTransactionEntity
 import com.example.sharemate.data.entity.SpaceEntity
 import com.example.sharemate.data.model.SpaceDto
 import com.example.sharemate.util.ShareManager
@@ -76,6 +78,30 @@ class ExpenseViewModel(
         return _currentCurrencySymbol.value
     }
 
+    fun getPaymentsForSpace(spaceId: Long): Flow<List<PaymentTransactionEntity>> =
+        repository.getPaymentsForSpace(spaceId)
+
+    fun recordPayment(
+        spaceId: Long,
+        fromMemberId: Long,
+        toMemberId: Long,
+        amount: Double,
+        note: String = "Settlement payment"
+    ) = viewModelScope.launch {
+        repository.insertPayment(
+            PaymentTransactionEntity(
+                spaceId = spaceId,
+                fromMemberId = fromMemberId,
+                toMemberId = toMemberId,
+                amount = amount,
+                note = note
+            )
+        )
+    }
+
+    fun deletePayment(payment: PaymentTransactionEntity) = viewModelScope.launch {
+        repository.deletePayment(payment)
+    }
 
 
     // ✅ UPDATED: addSpace with currency support
@@ -127,7 +153,6 @@ class ExpenseViewModel(
         repository.getMembersBySpace(spaceId)
 
     val allMembers: Flow<List<MemberEntity>> = repository.getAllMembers()
-    val allExpenses: Flow<List<ExpenseEntity>> = repository.getAllExpenses()
 
     fun getExpensesForSpace(spaceId: Long): Flow<List<ExpenseEntity>> =
         repository.getExpensesBySpaceFlow(spaceId)
