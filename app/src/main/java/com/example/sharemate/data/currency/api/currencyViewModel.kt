@@ -9,7 +9,11 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 
 import android.util.Log
-class CurrencyViewModel : ViewModel() {
+import dagger.hilt.android.lifecycle.HiltViewModel
+import javax.inject.Inject
+
+@HiltViewModel
+class CurrencyViewModel @Inject constructor() : ViewModel() {
 
     private val repository = CurrencyRepository()
 

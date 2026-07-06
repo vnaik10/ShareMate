@@ -1,48 +1,86 @@
-// AppNavigation.kt
-import android.widget.Toast
+package com.example.sharemate// AppNavigation.kt
+
+import com.example.sharemate.auth.LoginScreen
+import android.net.Uri
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Info
-import androidx.compose.material.icons.filled.Receipt
-import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.LocalContext
-import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavType
 import androidx.navigation.compose.*
 import androidx.navigation.navArgument
+import androidx.navigation.navDeepLink
+import androidx.navigation.navigation
 import com.example.sharemate.data.currency.api.CurrencyViewModel
 import com.example.sharemate.data.viewmodel.AuthViewModel
+import com.example.sharemate.data.viewmodel.BalanceViewModel
 import com.example.sharemate.data.viewmodel.ExpenseViewModel
-import com.example.sharemate.screens.AddMembersScreen
-import com.example.sharemate.screens.SettlementScreen
-import com.example.sharemate.screens.SignUpScreen
-import com.example.sharemate.screens.SpaceDetailsScreen
-import com.example.sharemate.screens.SpaceListScreen
-import com.example.sharemate.screens.UsernameSetupScreen
-import androidx.compose.material.icons.filled.*
-import com.example.sharemate.screens.MemberDetailScreen
+import com.example.sharemate.data.viewmodel.NotificationViewModel
+import com.example.sharemate.screens.profile.notification.NotificationCenterScreen
+import com.example.sharemate.screens.profile.notification.NotificationSettingsScreen
+import com.example.sharemate.screens.profile.BalanceScreen
+import com.example.sharemate.screens.space.CreateSpaceScreen
+import com.example.sharemate.screens.MainShell
+import com.example.sharemate.screens.auth.UsernameSetupScreen
+import com.example.sharemate.screens.member.MemberDetailScreen
+import com.example.sharemate.screens.space.SpaceScreen
+import com.example.sharemate.data.viewmodel.FriendViewModel
+import com.example.sharemate.data.viewmodel.SpaceInvitationViewModel
 import com.example.sharemate.ui.theme.BackgroundDark
+import com.example.sharemate.ui.components.LottieLoading
+import com.example.sharemate.ui.components.LocalToastController
+import com.example.sharemate.ui.components.ToastType
+import kotlinx.coroutines.launch
+object Routes {
+    const val AUTH_GRAPH = "auth_graph"
+    const val MAIN_GRAPH = "main_graph"
+    const val SIGN_UP = "signup"
+    const val USERNAME_SETUP = "username_setup"
+    const val MAIN_SHELL = "main_shell"
+    const val SPACE_LIST = "space_list" // kept for backward compat
+    const val PROFILE = "profile"
+    const val ACCOUNT = "account"
+    const val MY_BALANCE = "my_balance"
+    const val LEGAL = "legal"
+    const val GENERAL_SETTINGS = "general_settings"
+    const val NOTIFICATIONS = "notifications"
+    const val NOTIFICATION_SETTINGS = "notification_settings"
+    const val FRIENDS = "friends"
 
-@Suppress("UNUSED_PARAMETER")
+    const val CREATE_SPACE = "create_space"
+
+    const val SPACE_SCREEN = "space_screen/{spaceId}/{spaceName}"
+    const val MEMBER_DETAIL = "member/{spaceId}/{memberId}/{memberName}"
+    const val EDIT_SPACE = "edit_space/{spaceId}"
+
+    fun spaceScreen(spaceId: Long, spaceName: String) = "space_screen/$spaceId/$spaceName"
+    fun memberDetail(spaceId: Long, memberId: Long, memberName: String) = "member/$spaceId/$memberId/$memberName"
+    fun editSpace(spaceId: Long) = "edit_space/$spaceId"
+}
+
 @Composable
 fun AppNavigation(
     viewModel: ExpenseViewModel,
     authViewModel: AuthViewModel,
-    importUri: android.net.Uri? = null
+    importUri: Uri? = null
 ) {
-    val currencyViewModel: CurrencyViewModel = viewModel()
+    val currencyViewModel: CurrencyViewModel = androidx.hilt.navigation.compose.hiltViewModel()
+    val balanceViewModel: BalanceViewModel = androidx.hilt.navigation.compose.hiltViewModel()
+    val notificationViewModel: NotificationViewModel = androidx.hilt.navigation.compose.hiltViewModel()
+    val friendViewModel: FriendViewModel = androidx.hilt.navigation.compose.hiltViewModel()
+    val spaceInvitationViewModel: SpaceInvitationViewModel = androidx.hilt.navigation.compose.hiltViewModel()
     val navController = rememberNavController()
-    val navBackStackEntry by navController.currentBackStackEntryAsState()
-    val currentRoute = navBackStackEntry?.destination?.route ?: ""
-    val currentSpaceId = viewModel.currentSpaceId.collectAsState().value
-    val currentSpaceName = viewModel.currentSpaceName.collectAsState().value
-    val context = LocalContext.current
+    val toastController = LocalToastController.current
+    val coroutineScope = rememberCoroutineScope()
+
+    // Notification state (shared across screens)
+    val notifications by notificationViewModel.notifications.collectAsStateWithLifecycle()
+    val unreadCount by notificationViewModel.unreadCount.collectAsStateWithLifecycle()
 
     // --- Auth state for determining start destination ---
     val isSignedIn by authViewModel.isSignedIn.collectAsState()
@@ -55,152 +93,155 @@ fun AppNavigation(
             modifier = Modifier.fillMaxSize().background(BackgroundDark),
             contentAlignment = Alignment.Center
         ) {
-            CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
+            LottieLoading(useOverlay = false)
         }
         return
     }
 
-    // Determine start destination based on auth state
-    val startDestination = when {
-        !isSignedIn -> "signup"
-        !hasUsername -> "username_setup"
-        else -> "space_list"
-    }
+    // Determine graph start destination based on auth state
+    val startGraph = if (isSignedIn && hasUsername) Routes.MAIN_GRAPH else Routes.AUTH_GRAPH
 
-    Scaffold(
-        bottomBar = {
-            // ✅ Show bottom bar on Home, Details, and Settlement screens
-            val showBottomBar = currentRoute.startsWith("home/") ||
-                    currentRoute.startsWith("settlement/") ||
-                    currentRoute.startsWith("details/")
-
-            if (showBottomBar) {
-                NavigationBar {
-                    BottomNavItem.items.forEach { item ->
-                        NavigationBarItem(
-                            selected = when (item) {
-                                is BottomNavItem.Spaces -> currentRoute.startsWith("home/")
-                                is BottomNavItem.Settlement -> currentRoute.startsWith("settlement/")
-                                is BottomNavItem.Details -> currentRoute.startsWith("details/")
-                            },
-                            onClick = {
-                                when (item) {
-                                    is BottomNavItem.Spaces -> {
-                                        if (currentSpaceId != null && currentSpaceId > 0L) {
-                                            navController.navigate("home/$currentSpaceId/$currentSpaceName") {
-                                                popUpTo("space_list") { saveState = true }
-                                                launchSingleTop = true
-                                                restoreState = true
-                                            }
-                                        } else {
-                                            Toast.makeText(context, "Please select a space first", Toast.LENGTH_SHORT).show()
-                                        }
-                                    }
-
-                                    is BottomNavItem.Settlement -> {
-                                        if (currentSpaceId != null && currentSpaceId > 0L) {
-                                            navController.navigate("settlement/$currentSpaceId") {
-                                                popUpTo("space_list") { saveState = true }
-                                                launchSingleTop = true
-                                                restoreState = true
-                                            }
-                                        } else {
-                                            Toast.makeText(context, "Please select a space first", Toast.LENGTH_SHORT).show()
-                                        }
-                                    }
-
-                                    is BottomNavItem.Details -> {
-                                        if (currentSpaceId != null && currentSpaceId > 0L) {
-                                            navController.navigate("details/$currentSpaceId") {
-                                                popUpTo("space_list") { saveState = true }
-                                                launchSingleTop = true
-                                                restoreState = true
-                                            }
-                                        } else {
-                                            Toast.makeText(context, "Please select a space first", Toast.LENGTH_SHORT).show()
-                                        }
-                                    }
-                                }
-                            },
-                            icon = { Icon(item.icon, item.label) },
-                            label = { Text(item.label) }
-                        )
-                    }
-                }
-            }
-        }
-    ) { _ ->
-        NavHost(navController = navController, startDestination = startDestination) {
-            // ==================== SIGNUP ROUTE ====================
-            composable("signup") {
-                SignUpScreen(
+    NavHost(
+        navController = navController,
+        startDestination = startGraph,
+        enterTransition = { EnterTransition.None },
+        exitTransition = { ExitTransition.None },
+        popEnterTransition = { EnterTransition.None },
+        popExitTransition = { ExitTransition.None }
+    ) {
+        // ==================== AUTH GRAPH ====================
+        navigation(
+            startDestination = Routes.SIGN_UP,
+            route = Routes.AUTH_GRAPH
+        ) {
+            composable(Routes.SIGN_UP) {
+                LoginScreen(
                     authViewModel = authViewModel,
                     onSignInSuccess = {
-                        // After sign-in, check if user has username
-                        val destination = if (authViewModel.hasUsername.value) "space_list" else "username_setup"
-                        navController.navigate(destination) {
-                            popUpTo("signup") { inclusive = true }
+                        val dest = if (authViewModel.hasUsername.value) Routes.MAIN_GRAPH else Routes.USERNAME_SETUP
+                        navController.navigate(dest) {
+                            popUpTo(Routes.AUTH_GRAPH) { inclusive = true }
                         }
                     }
                 )
             }
 
-            // ==================== USERNAME SETUP ROUTE ====================
-            composable("username_setup") {
+            composable(Routes.USERNAME_SETUP) {
                 UsernameSetupScreen(
                     authViewModel = authViewModel,
                     onUsernameSet = {
-                        navController.navigate("space_list") {
-                            popUpTo("username_setup") { inclusive = true }
+                        navController.navigate(Routes.MAIN_GRAPH) {
+                            popUpTo(Routes.AUTH_GRAPH) { inclusive = true }
+                        }
+                    }
+                )
+            }
+        }
+
+        // ==================== MAIN GRAPH ====================
+        navigation(
+            startDestination = Routes.MAIN_SHELL,
+            route = Routes.MAIN_GRAPH
+        ) {
+            composable(Routes.MAIN_SHELL) {
+                MainShell(
+                    viewModel = viewModel,
+                    authViewModel = authViewModel,
+                    friendViewModel = friendViewModel,
+                    balanceViewModel = balanceViewModel,
+                    spaceInvitationViewModel = spaceInvitationViewModel,
+                    importUri = importUri,
+                    unreadNotificationCount = unreadCount,
+                    onSpaceClick = { spaceId, spaceName ->
+                        viewModel.setCurrentSpace(spaceId)
+                        navController.navigate(Routes.spaceScreen(spaceId, spaceName))
+                    },
+                    onCreateSpace = { navController.navigate(Routes.CREATE_SPACE) },
+                    onNotificationsClick = { navController.navigate(Routes.NOTIFICATIONS) },
+                    onBalanceClick = { navController.navigate(Routes.MY_BALANCE) },
+                    onPrivacyClick = { navController.navigate(Routes.LEGAL) },
+                    onAccountClick = { navController.navigate(Routes.ACCOUNT) },
+                    onGeneralSettingsClick = { navController.navigate(Routes.GENERAL_SETTINGS) },
+                    onNotificationSettingsClick = { navController.navigate(Routes.NOTIFICATION_SETTINGS) }
+                )
+            }
+
+            composable(Routes.MY_BALANCE) {
+                BalanceScreen(
+                    viewModel = balanceViewModel,
+                    onBackClick = { navController.navigateUp() }
+                )
+            }
+
+            composable(Routes.ACCOUNT) {
+                com.example.sharemate.screens.profile.account.AccountPage(
+                    onBackClick = { navController.navigateUp() },
+                    loginMethod = authViewModel.loginProvider,
+                    onSignOut = { 
+                        authViewModel.signOut()
+                    },
+                )
+            }
+
+            composable(Routes.GENERAL_SETTINGS) {
+                com.example.sharemate.screens.profile.account.GeneralSettingsPage(
+                    onBackClick = { navController.navigateUp() }
+                )
+            }
+
+            composable(Routes.LEGAL) {
+                com.example.sharemate.auth.LegalScreen(
+                    onBack = { navController.navigateUp() }
+                )
+            }
+
+            composable(Routes.NOTIFICATIONS) {
+                NotificationCenterScreen(
+                    notifications = notifications,
+                    spaceInvitationViewModel = spaceInvitationViewModel,
+                    friendViewModel = friendViewModel,
+                    unreadCount = unreadCount,
+                    onBackClick = { navController.navigateUp() },
+                    onMarkAsRead = { notificationViewModel.markAsRead(it) },
+                    onMarkAllAsRead = { notificationViewModel.markAllAsRead() },
+                    onDelete = { notificationViewModel.deleteNotification(it) },
+                    onClearAll = { notificationViewModel.clearAll() },
+                    onNotificationClick = { notification ->
+                        // Deep link to the space if spaceId is available
+                        if (notification.spaceId != 0L) {
+                            coroutineScope.launch {
+                                val isMember = viewModel.isCurrentUserMemberOfSpace(notification.spaceId)
+                                if (isMember) {
+                                    navController.navigate(
+                                        Routes.spaceScreen(notification.spaceId, notification.spaceName)
+                                    ) {
+                                        popUpTo(Routes.NOTIFICATIONS) { inclusive = true }
+                                    }
+                                } else {
+                                    toastController.show(
+                                        message = "You are no longer a member of this space",
+                                        type = ToastType.ERROR
+                                    )
+                                }
+                            }
                         }
                     }
                 )
             }
 
-            composable("space_list") {
-                SpaceListScreen(
-                    viewModel = viewModel,
-                    importUri = importUri,
-                    onSpaceClick = { spaceId, spaceName ->
-                        viewModel.setCurrentSpace(spaceId)
-                        navController.navigate("home/$spaceId/$spaceName")
-                    },
-                    onCreateSpace = { navController.navigate("create_space") }
-                )
-            }
-
-            composable("create_space") {
-                CreateSpaceScreen(
-                    viewModel = viewModel,
-                    currencyViewModel = currencyViewModel,
-                    onNext = { spaceId, spaceName, numberOfPeople ->
-                        navController.navigate("add_members/$spaceId/$spaceName/$numberOfPeople")
-                    },
+            composable(Routes.NOTIFICATION_SETTINGS) {
+                NotificationSettingsScreen(
                     onBackClick = { navController.navigateUp() }
                 )
             }
 
-            composable(
-                route = "add_members/{spaceId}/{spaceName}/{numberOfPeople}",
-                arguments = listOf(
-                    navArgument("spaceId") { type = NavType.LongType },
-                    navArgument("spaceName") { type = NavType.StringType },
-                    navArgument("numberOfPeople") { type = NavType.IntType }
-                )
-            ) { backStackEntry ->
-                val spaceId = backStackEntry.arguments?.getLong("spaceId") ?: 0L
-                val spaceName = backStackEntry.arguments?.getString("spaceName") ?: ""
-                val numberOfPeople = backStackEntry.arguments?.getInt("numberOfPeople") ?: 0
-
-                AddMembersScreen(
+            composable(Routes.CREATE_SPACE) {
+                CreateSpaceScreen(
                     viewModel = viewModel,
-                    spaceId = spaceId,
-                    spaceName = spaceName,
-                    numberOfPeople = numberOfPeople,
-                    onFinish = { finishedSpaceId ->
-                        viewModel.setCurrentSpace(finishedSpaceId)
-                        navController.navigate("home/$finishedSpaceId/$spaceName") {
-                            popUpTo("space_list") { inclusive = true }
+                    currencyViewModel = currencyViewModel,
+                    onNext = { spaceId, spaceName ->
+                        navController.navigate(Routes.spaceScreen(spaceId, spaceName)) {
+                            popUpTo(Routes.CREATE_SPACE) { inclusive = true }
                         }
                     },
                     onBackClick = { navController.navigateUp() }
@@ -208,28 +249,38 @@ fun AppNavigation(
             }
 
             composable(
-                route = "home/{spaceId}/{spaceName}",
+                route = Routes.SPACE_SCREEN,
                 arguments = listOf(
                     navArgument("spaceId") { type = NavType.LongType },
                     navArgument("spaceName") { type = NavType.StringType }
+                ),
+                deepLinks = listOf(
+                    navDeepLink { uriPattern = "sharemate://space/{spaceId}/{spaceName}" }
                 )
             ) { backStackEntry ->
                 val spaceId = backStackEntry.arguments?.getLong("spaceId") ?: 0L
                 val spaceName = backStackEntry.arguments?.getString("spaceName") ?: ""
 
-                HomeScreen(
+                // Centralized Space Wrapper maintaining state across Bottom Tabs
+                SpaceScreen(
                     viewModel = viewModel,
+                    authViewModel = authViewModel,
+                    friendViewModel = friendViewModel,
+                    spaceInvitationViewModel = spaceInvitationViewModel,
                     spaceId = spaceId,
                     spaceName = spaceName,
                     onMemberClick = { memberId, memberName ->
-                        navController.navigate("member/$spaceId/$memberId/$memberName")
+                        navController.navigate(Routes.memberDetail(spaceId, memberId, memberName))
+                    },
+                    onEditSpace = { id ->
+                        navController.navigate(Routes.editSpace(id))
                     },
                     onBackClick = { navController.navigateUp() }
                 )
             }
 
             composable(
-                route = "member/{spaceId}/{memberId}/{memberName}",
+                route = Routes.MEMBER_DETAIL,
                 arguments = listOf(
                     navArgument("spaceId") { type = NavType.LongType },
                     navArgument("memberId") { type = NavType.LongType },
@@ -249,57 +300,19 @@ fun AppNavigation(
                 )
             }
 
-            // ✅ Space Details Route
             composable(
-                route = "details/{spaceId}",
-                arguments = listOf(navArgument("spaceId") { type = NavType.LongType })
-            ) { backStackEntry ->
-                val spaceId = backStackEntry.arguments?.getLong("spaceId") ?: 0L
-                SpaceDetailsScreen(
-                    viewModel = viewModel,
-                    spaceId = spaceId,
-                    onBackClick = { navController.navigateUp() },
-                    onEditSpace = { navController.navigate("edit_space/$spaceId") }
-                )
-            }
-
-            composable(
-                route = "settlement/{spaceId}",
-                arguments = listOf(navArgument("spaceId") { type = NavType.LongType })
-            ) { backStackEntry ->
-                val spaceId = backStackEntry.arguments?.getLong("spaceId") ?: 0L
-                SettlementScreen(
-                    viewModel = viewModel,
-                    spaceId = spaceId,
-                    onBackClick = { navController.navigateUp() }
-                )
-            }
-
-            // ✅ Edit Space Route
-            composable(
-                route = "edit_space/{spaceId}",
+                route = Routes.EDIT_SPACE,
                 arguments = listOf(navArgument("spaceId") { type = NavType.LongType })
             ) { backStackEntry ->
                 val spaceId = backStackEntry.arguments?.getLong("spaceId") ?: 0L
                 CreateSpaceScreen(
                     viewModel = viewModel,
                     currencyViewModel = currencyViewModel,
-                    onNext = { _, _, _ -> }, // Not used in edit mode
+                    onNext = { _: Long, _: String -> },
                     onBackClick = { navController.navigateUp() },
                     spaceId = spaceId
                 )
             }
         }
-    }
-}
-
-// ✅ FIXED: Bottom Navigation Items
-sealed class BottomNavItem(val label: String, val icon: ImageVector) {
-    object Spaces : BottomNavItem("Home", Icons.Filled.Home)
-    object Details : BottomNavItem("Details", Icons.Filled.Info)
-    object Settlement : BottomNavItem("Settlement", Icons.Filled.Receipt)
-
-    companion object {
-        val items = listOf(Spaces, Settlement, Details)
     }
 }

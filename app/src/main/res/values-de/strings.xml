@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">ShareMate</string>
+    <string name="nav_spaces">Bereiche</string>
+    <string name="nav_friends">Freunde</string>
+    <string name="nav_balance">Guthaben</string>
+    <string name="nav_profile">Profil</string>
+</resources>

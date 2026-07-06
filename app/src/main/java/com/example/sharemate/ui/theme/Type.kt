@@ -1,10 +1,11 @@
-// ui/theme/Typography.kt
+package com.example.sharemate.ui.theme// ui/theme/Typography.kt
 import androidx.compose.material3.Typography
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Shapes
 import androidx.compose.ui.unit.dp
 
 val AppTypography = Typography(
@@ -94,7 +95,7 @@ val AppTypography = Typography(
     )
 )
 
-val AppShapes = androidx.compose.material3.Shapes(
+val AppShapes = Shapes(
     extraSmall = RoundedCornerShape(4.dp),
     small = RoundedCornerShape(8.dp),
     medium = RoundedCornerShape(12.dp),

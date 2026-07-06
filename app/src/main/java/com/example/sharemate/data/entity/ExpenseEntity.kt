@@ -7,5 +7,6 @@ data class ExpenseEntity(
     val paidById: Long = 0,
     val paidForId: Long = 0,
     val spaceId: Long = 0,
-    val createdAt: Long = System.currentTimeMillis()
+    val createdAt: Long = System.currentTimeMillis(),
+    val isSettled: Boolean = false
 )

@@ -21,7 +21,9 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import com.example.sharemate.R
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -35,9 +37,7 @@ import androidx.compose.ui.window.DialogProperties
 // ─────────────────────────────────────────────────────────────────────────────
 private val BgDark        = Color(0xFF0D0D0F)
 private val SurfaceDark   = Color(0xFF1C1C1E)
-private val SurfaceCard   = Color(0xFF252527)
 private val SurfaceVar    = Color(0xFF2C2C2E)
-private val SurfaceVar2   = Color(0xFF3A3A3C)
 private val OrangePri     = Color(0xFFFF9500)
 private val OrangeDeep    = Color(0xFFCC7200)
 private val OrangeGlow    = Color(0x45FF9500)
@@ -48,7 +48,6 @@ private val FnBg          = Color(0xFF3A3A3C)
 private val TextPrimary   = Color(0xFFF5F5F5)
 private val TextSub       = Color(0xFF8E8E93)
 private val TextGhost     = Color(0xFF48484A)
-private val DividerColor  = Color(0xFF3C3C3E)
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Domain Model
@@ -62,8 +61,8 @@ data class CalculationRecord(
 // ─────────────────────────────────────────────────────────────────────────────
 // Number Formatting Helper
 // ─────────────────────────────────────────────────────────────────────────────
-private fun formatNumber(value: Double): String {
-    if (value.isNaN())       return "Error"
+private fun formatNumber(value: Double, errorStr: String = "Error"): String {
+    if (value.isNaN())       return errorStr
     if (value.isInfinite())  return if (value > 0) "∞" else "-∞"
 
     return if (value % 1.0 == 0.0) {
@@ -81,6 +80,7 @@ private fun formatNumber(value: Double): String {
 // ─────────────────────────────────────────────────────────────────────────────
 @Composable
 fun FloatingCalculator(onDismiss: () -> Unit) {
+    val calcError = stringResource(R.string.calc_error)
 
     // ── Calculator State ─────────────────────────────────────────────────────
     var displayText        by remember { mutableStateOf("0") }
@@ -151,26 +151,26 @@ fun FloatingCalculator(onDismiss: () -> Unit) {
 
         if (firstOperand == null) {
             firstOperand = currentVal
-            expressionHint = "${formatNumber(currentVal)} $op"
+            expressionHint = "${formatNumber(currentVal, calcError)} $op"
         } else if (operator != null && !shouldResetDisplay) {
             val result = calculate(firstOperand!!, operator!!, currentVal)
             if (result.isInfinite() || result.isNaN()) {
-                displayText = formatNumber(result)
+                displayText = formatNumber(result, calcError)
                 isError = true
                 expressionHint = ""
                 history.add(
                     0, CalculationRecord(
-                        expression = "${formatNumber(firstOperand!!)} $operator ${formatNumber(currentVal)} =",
-                        result = formatNumber(result)
+                        expression = "${formatNumber(firstOperand!!, calcError)} $operator ${formatNumber(currentVal, calcError)} =",
+                        result = formatNumber(result, calcError)
                     )
                 )
                 return
             }
             firstOperand = result
-            displayText = formatNumber(result)
-            expressionHint = "${formatNumber(result)} $op"
+            displayText = formatNumber(result, calcError)
+            expressionHint = "${formatNumber(result, calcError)} $op"
         } else {
-            expressionHint = "${formatNumber(firstOperand!!)} $op"
+            expressionHint = "${formatNumber(firstOperand!!, calcError)} $op"
         }
 
         operator = op
@@ -183,9 +183,9 @@ fun FloatingCalculator(onDismiss: () -> Unit) {
         val currentVal = displayText.toDoubleOrNull() ?: 0.0
         if (firstOperand == null || operator == null) return
 
-        val expr = "${formatNumber(firstOperand!!)} $operator ${formatNumber(currentVal)}"
+        val expr = "${formatNumber(firstOperand!!, calcError)} $operator ${formatNumber(currentVal, calcError)}"
         val result = calculate(firstOperand!!, operator!!, currentVal)
-        val resultStr = formatNumber(result)
+        val resultStr = formatNumber(result, calcError)
 
         history.add(0, CalculationRecord(expression = "$expr =", result = resultStr))
 
@@ -272,7 +272,7 @@ fun FloatingCalculator(onDismiss: () -> Unit) {
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = "CALCULATOR",
+                                text = stringResource(R.string.calculator_title),
                                 fontSize = 10.sp,
                                 fontWeight = FontWeight.Bold,
                                 letterSpacing = 2.2.sp,
@@ -286,14 +286,14 @@ fun FloatingCalculator(onDismiss: () -> Unit) {
                                 ) {
                                     Icon(
                                         imageVector = Icons.Outlined.History,
-                                        contentDescription = "Calculation history",
+                                        contentDescription = stringResource(R.string.calc_history_desc),
                                         modifier = Modifier.size(13.dp)
                                     )
                                 }
                                 SmallIconButton(onClick = onDismiss, tint = TextSub) {
                                     Icon(
                                         imageVector = Icons.Default.Close,
-                                        contentDescription = "Close calculator",
+                                        contentDescription = stringResource(R.string.close_calc_desc),
                                         modifier = Modifier.size(13.dp)
                                     )
                                 }
@@ -322,8 +322,8 @@ fun FloatingCalculator(onDismiss: () -> Unit) {
                                             horizontalAlignment = Alignment.CenterHorizontally,
                                             verticalArrangement = Arrangement.Center
                                         ) {
-                                            Text("No calculations yet", fontSize = 12.sp, color = TextGhost)
-                                            Text("Results will appear here", fontSize = 10.sp, color = TextGhost.copy(alpha = 0.6f))
+                                            Text(stringResource(R.string.no_calculations_yet), fontSize = 12.sp, color = TextGhost)
+                                            Text(stringResource(R.string.calc_results_appear_here), fontSize = 10.sp, color = TextGhost.copy(alpha = 0.6f))
                                         }
                                     } else {
                                         LazyColumn(
@@ -360,7 +360,7 @@ fun FloatingCalculator(onDismiss: () -> Unit) {
                                             onClick = { history.clear() },
                                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp)
                                         ) {
-                                            Text("Clear history", fontSize = 11.sp, color = ErrorRed.copy(alpha = 0.80f))
+                                            Text(stringResource(R.string.clear_history_btn), fontSize = 11.sp, color = ErrorRed.copy(alpha = 0.80f))
                                         }
                                     }
                                 }

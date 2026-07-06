@@ -14,22 +14,21 @@ import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.GoogleAuthProvider
 import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.messaging.FirebaseMessaging
+import dagger.hilt.android.lifecycle.HiltViewModel
+import javax.inject.Inject
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
 
-/**
- * AuthViewModel — manages Firebase Authentication state and Google Sign-In flow.
- *
- * Uses the modern Credential Manager API (replaces deprecated GoogleSignInClient)
- * with Google Identity library for token retrieval.
- */
-class AuthViewModel : ViewModel() {
 
-    private val auth: FirebaseAuth = FirebaseAuth.getInstance()
-    private val db: FirebaseFirestore = FirebaseFirestore.getInstance()
+@HiltViewModel
+class AuthViewModel @Inject constructor(
+    private val auth: FirebaseAuth,
+    private val db: FirebaseFirestore
+) : ViewModel() {
 
     // --- Auth state ---
     private val _isSignedIn = MutableStateFlow(auth.currentUser != null)
@@ -48,8 +47,8 @@ class AuthViewModel : ViewModel() {
     val currentUserId: String?
         get() = auth.currentUser?.uid
 
-    val currentUserDisplayName: String?
-        get() = auth.currentUser?.displayName
+    private val _currentUserDisplayName = MutableStateFlow(auth.currentUser?.displayName)
+    val currentUserDisplayName: StateFlow<String?> = _currentUserDisplayName.asStateFlow()
 
     val currentUserEmail: String?
         get() = auth.currentUser?.email
@@ -57,9 +56,49 @@ class AuthViewModel : ViewModel() {
     val currentUserPhotoUrl: String?
         get() = auth.currentUser?.photoUrl?.toString()
 
+    val loginProvider: String
+        get() {
+            val providers = auth.currentUser?.providerData ?: return "Email"
+            for (info in providers) {
+                if (info.providerId == "google.com") return "Google"
+                if (info.providerId == "password") return "Email"
+            }
+            return "Email"
+        }
+
+    // Avatar URL stored in Firestore
+    private val _avatarUrl = MutableStateFlow<String?>(null)
+    val avatarUrl: StateFlow<String?> = _avatarUrl.asStateFlow()
+
+    // Account name (unique handle) from Firestore
+    private val _accountName = MutableStateFlow<String?>(null)
+    val accountName: StateFlow<String?> = _accountName.asStateFlow()
+
+    // Loading state for save operations
+    private val _isSaving = MutableStateFlow(false)
+    val isSaving: StateFlow<Boolean> = _isSaving.asStateFlow()
+
     init {
-        // Check initial auth state on creation
+
         checkAuthState()
+    }
+
+    /**
+     * Fetches the current FCM device token and saves it to Firestore.
+     * Called after every successful authentication to keep the token fresh.
+     */
+    private fun saveFcmToken() {
+        val uid = auth.currentUser?.uid ?: return
+        viewModelScope.launch {
+            try {
+                val token = FirebaseMessaging.getInstance().token.await()
+                db.collection("users").document(uid)
+                    .update("fcmToken", token).await()
+                Log.d("AuthViewModel", "FCM token saved for $uid")
+            } catch (e: Exception) {
+                Log.e("AuthViewModel", "Failed to save FCM token", e)
+            }
+        }
     }
 
     /**
@@ -72,10 +111,14 @@ class AuthViewModel : ViewModel() {
                 val user = auth.currentUser
                 if (user != null) {
                     _isSignedIn.value = true
-                    // Check if the user has a username in Firestore
+                    // Check if the user has an accountName in Firestore
                     val doc = db.collection("users").document(user.uid).get().await()
-                    val username = doc.getString("username")
-                    _hasUsername.value = !username.isNullOrBlank()
+                    val savedAccountName = doc.getString("accountName") ?: doc.getString("username")
+                    _hasUsername.value = !savedAccountName.isNullOrBlank()
+                    _currentUserDisplayName.value = user.displayName
+                    _accountName.value = savedAccountName
+                    _avatarUrl.value = doc.getString("avatarUrl")
+                    saveFcmToken()
                 } else {
                     _isSignedIn.value = false
                     _hasUsername.value = false
@@ -152,24 +195,28 @@ class AuthViewModel : ViewModel() {
                 // Check if user document already exists (returning user)
                 val doc = db.collection("users").document(user.uid).get().await()
                 if (!doc.exists()) {
-                    // New user — create a basic user document (username set later)
+                    // New user — create a basic user document (accountName set later)
                     val userData = hashMapOf(
                         "uid" to user.uid,
                         "displayName" to (user.displayName ?: ""),
                         "email" to (user.email ?: ""),
                         "photoUrl" to (user.photoUrl?.toString() ?: ""),
-                        "username" to "",
+                        "accountName" to "",
                         "createdAt" to System.currentTimeMillis()
                     )
                     db.collection("users").document(user.uid).set(userData).await()
                     _hasUsername.value = false
                 } else {
-                    // Returning user — check if they have a username
-                    val username = doc.getString("username")
-                    _hasUsername.value = !username.isNullOrBlank()
+                    // Returning user — check if they have an accountName or legacy username
+                    val savedAccountName = doc.getString("accountName") ?: doc.getString("username")
+                    _hasUsername.value = !savedAccountName.isNullOrBlank()
+                    _accountName.value = savedAccountName
+                    _avatarUrl.value = doc.getString("avatarUrl")
                 }
 
                 _isSignedIn.value = true
+                _currentUserDisplayName.value = user.displayName
+                saveFcmToken()
             }
         } else {
             _authError.value = "Unexpected credential type received."
@@ -178,39 +225,224 @@ class AuthViewModel : ViewModel() {
     }
 
     /**
-     * Saves a chosen username to Firestore for the current user.
+     * Signs in with email and password.
      */
-    fun saveUsername(username: String, onSuccess: () -> Unit, onError: (String) -> Unit) {
-        val uid = auth.currentUser?.uid ?: return onError("Not authenticated")
+    fun signInWithEmailAndPassword(email: String, password: String, onSuccess: () -> Unit) {
         viewModelScope.launch {
             try {
-                db.collection("users").document(uid)
-                    .update("username", username)
-                    .await()
-                _hasUsername.value = true
-                onSuccess()
+                _isLoading.value = true
+                _authError.value = null
+                
+                val result = auth.signInWithEmailAndPassword(email, password).await()
+                val user = result.user
+                
+                if (user != null) {
+                    val doc = db.collection("users").document(user.uid).get().await()
+                    if (doc.exists()) {
+                        val savedAccountName = doc.getString("accountName") ?: doc.getString("username")
+                        _hasUsername.value = !savedAccountName.isNullOrBlank()
+                        _accountName.value = savedAccountName
+                        _avatarUrl.value = doc.getString("avatarUrl")
+                    } else {
+                        _hasUsername.value = false
+                    }
+                    
+                    _isSignedIn.value = true
+                    _currentUserDisplayName.value = user.displayName
+                    saveFcmToken()
+                    onSuccess()
+                }
             } catch (e: Exception) {
-                onError(e.message ?: "Failed to save username")
+                Log.e("AuthViewModel", "Sign-in with email failed", e)
+                _authError.value = e.message ?: "Sign-in failed. Please try again."
+            } finally {
+                _isLoading.value = false
             }
         }
     }
 
     /**
-     * Checks if a username is already taken by another user.
+     * Creates a new user with email and password.
      */
-    fun checkUsernameAvailability(
-        username: String,
+    fun signUpWithEmailAndPassword(email: String, password: String, onSuccess: () -> Unit) {
+        viewModelScope.launch {
+            try {
+                _isLoading.value = true
+                _authError.value = null
+                
+                val result = auth.createUserWithEmailAndPassword(email, password).await()
+                val user = result.user
+                
+                if (user != null) {
+                    val userData = hashMapOf(
+                        "uid" to user.uid,
+                        "displayName" to (user.displayName ?: ""),
+                        "email" to (user.email ?: ""),
+                        "photoUrl" to (user.photoUrl?.toString() ?: ""),
+                        "accountName" to "",
+                        "createdAt" to System.currentTimeMillis()
+                    )
+                    db.collection("users").document(user.uid).set(userData).await()
+                    
+                    _hasUsername.value = false
+                    _isSignedIn.value = true
+                    _currentUserDisplayName.value = user.displayName
+                    saveFcmToken()
+                    
+                    onSuccess()
+                }
+            } catch (e: Exception) {
+                Log.e("AuthViewModel", "Sign-up with email failed", e)
+                _authError.value = e.message ?: "Sign-up failed. Please try again."
+            } finally {
+                _isLoading.value = false
+            }
+        }
+    }
+
+    /**
+     * Saves a chosen accountName and displayName to Firestore for the current user.
+     */
+    fun saveUserProfile(accountName: String, displayName: String, onSuccess: () -> Unit, onError: (String) -> Unit) {
+        val uid = auth.currentUser?.uid ?: return onError("Not authenticated")
+        viewModelScope.launch {
+            try {
+                val profileUpdates = com.google.firebase.auth.userProfileChangeRequest {
+                    this.displayName = displayName
+                }
+                auth.currentUser?.updateProfile(profileUpdates)?.await()
+
+                db.collection("users").document(uid)
+                    .update(
+                        mapOf(
+                            "accountName" to accountName,
+                            "displayName" to displayName
+                        )
+                    )
+                    .await()
+                _hasUsername.value = true
+                _currentUserDisplayName.value = displayName
+                _accountName.value = accountName
+                onSuccess()
+            } catch (e: Exception) {
+                onError(e.message ?: "Failed to save profile")
+            }
+        }
+    }
+
+    /**
+     * Updates display name, account name, and avatar URL in Firebase Auth + Firestore.
+     * Used from the Edit Profile bottom sheet.
+     */
+    fun updateProfile(
+        displayName: String,
+        accountName: String,
+        avatarUrl: String?,
+        onSuccess: () -> Unit,
+        onError: (String) -> Unit
+    ) {
+        val uid = auth.currentUser?.uid ?: return onError("Not authenticated")
+        viewModelScope.launch {
+            try {
+                _isSaving.value = true
+
+                // Update Firebase Auth display name
+                val profileUpdates = com.google.firebase.auth.userProfileChangeRequest {
+                    this.displayName = displayName
+                }
+                auth.currentUser?.updateProfile(profileUpdates)?.await()
+
+                // Build Firestore update map
+                val updates = mutableMapOf<String, Any>(
+                    "displayName" to displayName,
+                    "accountName" to accountName
+                )
+                if (!avatarUrl.isNullOrBlank()) {
+                    updates["avatarUrl"] = avatarUrl
+                }
+
+                db.collection("users").document(uid).update(updates).await()
+
+                // Update local state
+                _currentUserDisplayName.value = displayName
+                _accountName.value = accountName
+                _avatarUrl.value = avatarUrl
+                _hasUsername.value = accountName.isNotBlank()
+
+                onSuccess()
+            } catch (e: Exception) {
+                Log.e("AuthViewModel", "updateProfile failed", e)
+                onError(e.message ?: "Failed to update profile")
+            } finally {
+                _isSaving.value = false
+            }
+        }
+    }
+
+    /**
+     * Checks if an accountName is already taken by another user.
+     */
+    fun checkAccountNameAvailability(
+        accountName: String,
         onResult: (Boolean) -> Unit
     ) {
         viewModelScope.launch {
             try {
-                val snapshot = db.collection("users")
-                    .whereEqualTo("username", username)
+                val snapshotNew = db.collection("users")
+                    .whereEqualTo("accountName", accountName)
                     .get()
                     .await()
-                onResult(snapshot.isEmpty)
+                val snapshotLegacy = db.collection("users")
+                    .whereEqualTo("username", accountName)
+                    .get()
+                    .await()
+                onResult(snapshotNew.isEmpty && snapshotLegacy.isEmpty)
             } catch (e: Exception) {
                 onResult(false)
+            }
+        }
+    }
+
+    /**
+     * Checks if an email is already registered via Firestore and fallback to Firebase Auth.
+     */
+    fun checkEmailExists(email: String, onResult: (exists: Boolean, error: String?) -> Unit) {
+        viewModelScope.launch {
+            try {
+                val snapshot = db.collection("users")
+                    .whereEqualTo("email", email)
+                    .limit(1)
+                    .get()
+                    .await()
+                
+                if (!snapshot.isEmpty) {
+                    onResult(true, null)
+                    return@launch
+                }
+
+                val result = auth.fetchSignInMethodsForEmail(email).await()
+                val methods = result.signInMethods
+                if (!methods.isNullOrEmpty()) {
+                    onResult(true, null)
+                } else {
+                    onResult(false, null)
+                }
+            } catch (e: com.google.firebase.auth.FirebaseAuthInvalidCredentialsException) {
+                // Firebase rejected the email format — not a network issue
+                Log.w("AuthViewModel", "Invalid email format rejected by Firebase", e)
+                onResult(false, "INVALID_EMAIL")
+            } catch (e: IllegalArgumentException) {
+                // Malformed email passed to Firebase API
+                Log.w("AuthViewModel", "Malformed email argument", e)
+                onResult(false, "INVALID_EMAIL")
+            } catch (e: Exception) {
+                Log.e("AuthViewModel", "checkEmailExists failed", e)
+                val msg = e.message?.lowercase() ?: ""
+                if (msg.contains("email") && (msg.contains("invalid") || msg.contains("format") || msg.contains("badly"))) {
+                    onResult(false, "INVALID_EMAIL")
+                } else {
+                    onResult(false, e.message ?: "Failed to verify email")
+                }
             }
         }
     }
@@ -222,6 +454,9 @@ class AuthViewModel : ViewModel() {
         auth.signOut()
         _isSignedIn.value = false
         _hasUsername.value = false
+        _currentUserDisplayName.value = null
+        _accountName.value = null
+        _avatarUrl.value = null
     }
 
     /** Clears the current auth error */

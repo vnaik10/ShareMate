@@ -13,3 +13,6 @@
 .externalNativeBuild
 .cxx
 local.properties
+*.txt
+*.log
+node_modules/
